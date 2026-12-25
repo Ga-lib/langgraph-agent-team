@@ -17,6 +17,7 @@ export default class extends WorkerEntrypoint {
     const [system, user] = input.messages.map((m) => m.content);
     let reply;
     if (system.includes("planner")) reply = { tasks: [1, 2, 3].map((n) => ({ title: "Part " + n, question: "Question " + n + "?", search: "subject " + n })) };
+    else if (system.includes("Suggest one")) reply = { search: "another subject" };
     else if (system.includes("researchers")) reply = { findings: [{ text: "It closed in 2003 [1].", sources: [1, 7] }] };
     else if (system.includes("reviewer")) reply = { reviews: [...user.matchAll(/^Part (\\d)/gm)].map((m) => ({ part: Number(m[1]), score: 4, reason: "Clear." })) };
     else reply = { sentences: [{ text: "It closed because of costs.", facts: [1, 2] }] };

@@ -19,21 +19,27 @@ async function get(params: Record<string, string>, fetcher: typeof fetch): Promi
 
 const words = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.replace(/(ing|ed|es|s)$/, "")));
 
-/** Keeps the introduction and the paragraphs that share the most words with the question, in page order. */
-export function relevantText(page: string, question: string, limit = 1800): string {
+/**
+ * Keeps the introduction and the paragraphs that fit the question best, in page order.
+ * A shared word counts for more when few paragraphs contain it, so "boom" beats "aircraft" on a page about aircraft.
+ */
+export function relevantText(page: string, question: string, limit = 2400): string {
   const wanted = words(question);
-  const paragraphs = page.split(/\n+/).filter((p) => p.length > 80 && !p.startsWith("=="));
+  const paragraphs = page.split(/\n+/).filter((p) => p.length > 80 && !p.startsWith("==")).map((text, index) => ({ text, index, words: words(text) }));
+  const weight = new Map([...wanted].map((w) => [w, Math.log((paragraphs.length + 1) / (paragraphs.filter((p) => p.words.has(w)).length + 0.5))]));
   const ranked = paragraphs
-    .map((text, index) => ({ text, index, score: index === 0 ? Infinity : [...words(text)].filter((w) => wanted.has(w)).length / Math.sqrt(text.length + 400) }))
+    .map((p) => ({ ...p, score: [...weight].reduce((sum, [w, value]) => sum + (p.words.has(w) ? value : 0), 0) }))
     .sort((a, b) => b.score - a.score);
-  const kept: typeof ranked = [];
-  let size = 0;
+  const intro = paragraphs[0];
+  const kept = intro ? [{ index: 0, text: intro.text.slice(0, 500) }] : [];
+  let size = kept[0]?.text.length ?? 0;
   for (const p of ranked) {
-    if (size >= limit || p.score === 0) break;
-    kept.push({ ...p, text: p.text.slice(0, limit - size) });
+    if (size >= limit || p.score <= 0) break;
+    if (p.index === 0) continue;
+    kept.push({ index: p.index, text: p.text.slice(0, limit - size) });
     size += p.text.length;
   }
-  return kept.sort((a, b) => a.index - b.index).map((p) => p.text).join("\n");
+  return kept.sort((x, y) => x.index - y.index).map((p) => p.text).join("\n");
 }
 
 export async function research(search: string, question: string, fetcher: typeof fetch = fetch): Promise<Source[]> {
