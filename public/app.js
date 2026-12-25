@@ -3,7 +3,11 @@ const $ = (id) => document.getElementById(id);
 /** Builds an element. Text always goes in as text, so model output can never run as code. */
 function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) key.startsWith("on") ? node.addEventListener(key.slice(2), value) : key in node ? (node[key] = value) : node.setAttribute(key, value);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
   node.append(...children.flat().filter((c) => c !== null && c !== undefined));
   return node;
 }
@@ -167,7 +171,8 @@ async function play(data) {
     let changed = false;
     while (next < data.events.length && data.events[next][0] <= now) { apply(...data.events[next++]); changed = true; }
     if (mine !== ticket) return;
-    changed ? drawAll(now) : drawTimeline(now);
+    if (changed) drawAll(now);
+    else drawTimeline(now);
     await new Promise(requestAnimationFrame);
   }
   if (mine === ticket) drawAll();
