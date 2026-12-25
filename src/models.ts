@@ -33,7 +33,7 @@ export async function within<T>(ms: number, work: Promise<T>, what = "The model"
 }
 
 /** Asks for JSON that follows a schema. Throws when the call fails, is late or cannot be read. */
-export async function askJson<T>(ai: ModelRunner, name: ModelName, system: string, user: string, schema: object, timeout = 20_000): Promise<T> {
+export async function askJson<T>(ai: ModelRunner, name: ModelName, system: string, user: string, schema: object, timeout = 15_000): Promise<T> {
   let result: { choices?: { message?: { content?: string } }[] };
   try {
     result = (await within(timeout, ai.run(MODELS[name], {
