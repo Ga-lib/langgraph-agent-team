@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quorum: an agent team you can break</title>
+  <meta name="description" content="One agent plans, three research at the same time and one judges. Switch on a failure and watch the team recover, step by step.">
+  <meta property="og:title" content="Quorum">
+  <meta property="og:description" content="An agent team you can break. Watch it recover.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#eceeef">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/vendor/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#goal">Skip to the question box</a>
+  <header class="top">
+    <a class="brand" href="/">Quorum</a>
+    <nav aria-label="Page"><a href="#how">How it recovers</a><a href="https://github.com/Ga-lib/langgraph-agent-team">Code</a></nav>
+  </header>
+  <main>
+    <h1>One agent plans. Three research. One judges. <em>Now break one.</em></h1>
+
+    <form id="form">
+      <fieldset>
+        <legend>What should go wrong?</legend>
+        <div id="scenarios" class="scenarios"></div>
+      </fieldset>
+      <div class="ask">
+        <label for="goal">Question for the team</label>
+        <div class="field"><input id="goal" name="goal" maxlength="300" minlength="8" required value="Why did the Concorde stop flying?"><button type="submit" id="start">Run it live</button></div>
+        <p id="hint" class="hint"></p>
+      </div>
+    </form>
+
+    <section id="run" aria-labelledby="status">
+      <div class="bar"><h2 id="status" aria-live="polite">Loading a saved run</h2><button type="button" id="replay" class="plain" hidden>Play again</button><button type="button" id="share" class="plain" hidden>Copy link</button></div>
+      <p id="about" class="hint"></p>
+      <div id="timeline" class="timeline" role="img" aria-label="Timeline of the run"></div>
+      <ul class="key" aria-label="Key"><li class="k-main">Main model</li><li class="k-backup">Backup model</li><li class="k-error">Failed call</li><li class="k-live">Working</li></ul>
+      <div id="log-box"><details><summary>Everything that happened, in order</summary><ol id="log"></ol></details></div>
+      <div id="tasks" class="tasks"></div>
+      <div id="report"></div>
+    </section>
+
+    <section id="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it recovers</h2>
+      <dl>
+        <div><dt>A call fails</dt><dd>The agent waits a moment and asks the same model again.</dd></div>
+        <div><dt>The model is down</dt><dd>After two failed calls, a backup model from another family takes over.</dd></div>
+        <div><dt>An agent is lost</dt><dd>Its failure becomes a normal result, so the other agents' work is kept. The answer says which part is missing.</dd></div>
+        <div><dt>The work is bad</dt><dd>The judge rejects it with a reason, and only that part is done again, once.</dd></div>
+        <div><dt>The server crashes</dt><dd>LangGraph saves a checkpoint after every step. A new process continues from the last one.</dd></div>
+        <div><dt>Too much is lost</dt><dd>With fewer than two usable results, the team stops and does not guess.</dd></div>
+      </dl>
+    </section>
+  </main>
+  <footer><p>Research comes from <a href="https://en.wikipedia.org/">Wikipedia</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Failures are simulated at the point where real ones happen.</p><p>Built by <a href="https://github.com/Ga-lib">Wakib Jahan Galib</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,44 @@
+{
+  "name": "langgraph-agent-team",
+  "version": "1.0.0",
+  "description": "Quorum: a LangGraph pipeline where one agent plans, three work in parallel and one judges, with failures you can trigger.",
+  "license": "MIT",
+  "author": "Wakib Jahan Galib",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ga-lib/langgraph-agent-team.git"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run assets && wrangler dev",
+    "types": "wrangler types",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "build": "npm run assets && wrangler deploy --dry-run --outdir dist",
+    "deploy": "npm run assets && wrangler deploy",
+    "check:live": "node scripts/live-check.mjs"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.7",
+    "@langchain/langgraph": "^1.8.2",
+    "@langchain/langgraph-checkpoint": "^1.2.3",
+    "hono": "^5.0.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

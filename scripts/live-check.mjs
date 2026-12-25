@@ -1,0 +1,24 @@
+// Runs failure scenarios on the live site and checks that the team recovers as promised.
+// Usage: node scripts/live-check.mjs https://quorum.xahangalib19.workers.dev lost,crash
+const [base, chosen = "lost"] = process.argv.slice(2);
+const goals = { none: "Why did the Concorde stop flying?", blip: "How did the Great Barrier Reef form?", model: "Why did the Titanic sink so quickly?", lost: "Why did the Concorde stop flying?", bad: "Why was the Suez Canal so important?", crash: "How did coffee spread around the world?", majority: "Why did the Roman Empire fall?" };
+const expected = { none: ["complete"], blip: ["complete"], model: ["complete"], lost: ["partial"], bad: ["complete"], crash: ["complete"], majority: ["stopped"] };
+let failed = 0;
+
+for (const [i, scenario] of chosen.split(",").entries()) {
+  if (i) await new Promise((r) => setTimeout(r, 13_000)); // The site allows five runs per minute.
+  const response = await fetch(`${base}/api/runs`, { method: "POST", body: JSON.stringify({ goal: goals[scenario], scenario }) });
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  const events = (await response.text()).trim().split("\n").map((l) => JSON.parse(l));
+  const all = (type) => events.map(([, e]) => e).filter((e) => e.type === type);
+  const report = all("report")[0]?.report;
+  const tries = all("attempt").filter((a) => a.state !== "start").map((a) => `${a.agent}${a.worker ?? ""} ${a.model} ${a.state}${a.error ? ` (${a.error})` : ""}`);
+  console.log(`\n== ${scenario}: ${report?.outcome ?? "no report"} after ${(events.at(-1)[0] / 1000).toFixed(1)} s. ${response.headers.get("x-run-id")}`);
+  console.log(tries.join("\n"));
+  for (const r of all("reviews")) for (const v of r.reviews) console.log(`round ${v.round} part ${v.id}: ${v.verdict} ${v.score} ${v.reason}`);
+  for (const e of [...all("crash"), ...all("resume"), ...all("fatal")]) console.log(JSON.stringify(e));
+  console.log(report?.sentences.map((s) => `${s.text} [${s.sources}]`).join(" "), report?.gaps.length ? `\nMissing: ${report.gaps.join(" ")}` : "");
+  console.log(`::group::Events\nRUN ${JSON.stringify({ scenario, goal: goals[scenario], at: new Date().toISOString(), events })}\n::endgroup::`);
+  if (!expected[scenario].includes(report?.outcome)) failed++;
+}
+if (failed) { console.log(`${failed} runs did not end as expected.`); process.exitCode = 1; }

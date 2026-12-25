@@ -1,0 +1,24 @@
+name: Live failure drill
+on:
+  schedule:
+    - cron: "37 1 * * 3" # Wednesdays, just after the free daily allowance resets.
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Scenarios to run, separated by commas
+        default: lost
+permissions:
+  contents: read
+jobs:
+  live:
+    if: github.repository == 'Ga-lib/langgraph-agent-team'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/live-check.mjs https://quorum.xahangalib19.workers.dev "$SCENARIOS"
+        env:
+          SCENARIOS: ${{ inputs.scenarios || 'lost,crash' }}
