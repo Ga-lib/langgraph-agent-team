@@ -94,8 +94,8 @@ describe("saved runs", () => {
   it("stops at the daily limit", async () => {
     const counter = (env as unknown as Env).RUNS.get((env as unknown as Env).RUNS.idFromName("limit-test"));
     const results = [];
-    for (let i = 0; i < 31; i++) results.push(await counter.spend());
-    expect(results.filter(Boolean)).toHaveLength(30);
+    for (let i = 0; i < 21; i++) results.push(await counter.spend());
+    expect(results.filter(Boolean)).toHaveLength(20);
     expect(results.at(-1)).toBe(false);
   });
 });

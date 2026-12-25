@@ -130,7 +130,7 @@ export function buildTeam({ ai, faults, fetcher, pause = 700 }: Tools, checkpoin
     const { value, model } = await climb(config, { name: "planner" }, pause, async (name) => {
       const reply = await askJson<{ tasks: Omit<Task, "id">[] }>(
         ai, name,
-        `You are the planner of a research team. Split the question into exactly 3 parts that different people can research at the same time. The parts must not overlap or depend on each other, and together they must answer the question. For each part give a short title (2 to 4 words), one clear question, and a Wikipedia search of 2 to 5 words. The search must name the subject of the whole question as well as the part, for example "Concorde sonic boom ban" and not "sonic boom".`,
+        `You are the planner of a research team. Split the question into exactly 3 parts that different people can research at the same time. The parts must not overlap or depend on each other, and together they must answer the question. Keep each part broad enough that an encyclopedia article covers it: ask what, why or how in everyday words, not for technical measurements or data. For each part give a short title (2 to 4 words), one clear question, and a Wikipedia search of 2 to 5 words. The search must name the subject of the whole question as well as the part, for example "Concorde sonic boom ban" and not "sonic boom".`,
         goal,
         object({ tasks: list(object({ title: text, question: text, search: text })) }),
       );
@@ -202,7 +202,7 @@ export function buildTeam({ ai, faults, fetcher, pause = 700 }: Tools, checkpoin
       const { value } = await climb(config, { name: "judge" }, pause, async (name) => {
         const reply = await askJson<{ reviews: { part: number; score: number; reason: string }[] }>(
           ai, name,
-          `You are a strict reviewer of research work. For each part, score from 1 to 5 how well the findings answer that part's question with concrete, sourced facts. 5 answers it fully, 3 is usable but thin, 1 is off topic or empty talk. Give a reason of at most 15 words.`,
+          `You review research work. The researchers only have encyclopedia articles, so do not ask for studies, statistics or more depth. For each part, score from 1 to 5 how well the findings answer that part's question. 5 answers it fully, 4 answers most of it, 3 answers it in part with real facts, 2 is only loosely related, 1 is off topic or empty talk. Give a reason of at most 15 words.`,
           readable.map((r) => {
             const task = state.tasks.find((t) => t.id === r.id)!;
             return `Part ${r.id}: ${task.question}\n${r.findings.map((f) => `- ${f.text} (${f.sources.map((n) => r.sources[n - 1]?.title).join("; ") || "no source"})`).join("\n")}`;

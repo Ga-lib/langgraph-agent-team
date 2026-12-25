@@ -8,7 +8,7 @@ function h(tag, props = {}, ...children) {
     else if (key in node) node[key] = value;
     else node.setAttribute(key, value);
   }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined));
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined));
   return node;
 }
 function s(tag, props = {}, text) {
@@ -102,7 +102,7 @@ function drawTimeline(now) {
   // Only the last verdict of a row gets a label, so labels never overlap.
   for (const m of run.marks.filter((m, i, all) => !all.slice(i + 1).some((n) => n.row === m.row))) {
     const last = Math.max(...run.calls.filter((c) => c.row === m.row && c.to).map((c) => c.to), 0);
-    if (!narrow) chart.append(s("text", { class: `verdict ${m.verdict}`, x: x(last) + 10, y: top + m.row * rowH + rowH / 2 + 5 }, { accepted: "Accepted", rejected: "Rejected", missing: "Missing" }[m.verdict]));
+    if (!narrow) chart.append(s("text", { class: `verdict ${m.verdict}`, x: x(last) + 20, y: top + m.row * rowH + rowH / 2 + 5 }, { accepted: "Accepted", rejected: "Rejected", missing: "Missing" }[m.verdict]));
   }
   run.cuts.forEach((c) => chart.append(s("line", { class: `cut ${c.back ? "back" : ""}`, x1: x(c.at), x2: x(c.at), y1: 26, y2: H - 28 }), s("text", { class: `cut-name ${c.back ? "back" : ""}`, x: x(c.at) + (c.back ? 5 : -5), y: 20, "text-anchor": c.back ? "start" : "end" }, c.text)));
   $("timeline").replaceChildren(chart);
@@ -120,10 +120,10 @@ function taskCard(task) {
 function reportBlock() {
   const r = run.report;
   if (!r) return [];
-  if (r.outcome === "stopped") return [h("div", { className: "answer stopped" }, h("div", {}, h("h2", {}, "No answer, on purpose"), h("p", { className: "text" }, "Only one of three parts could be used. An answer from a third of the research would look complete and be wrong, so the team stopped."), h("p", { className: "gap" }, `Missing: ${r.gaps.join(" ")}`)))];
+  if (r.outcome === "stopped") return [h("div", { className: "answer stopped" }, h("div", {}, h("h2", {}, "No answer, on purpose"), h("p", { className: "text" }, `Only ${3 - r.gaps.length} of 3 parts could be used. An answer from so little research could look complete and be wrong, so the team stopped.`), h("p", { className: "gap" }, `Missing: ${r.gaps.join(" ")}`)))];
   return [h("div", { className: "answer" },
     h("div", {}, h("h2", {}, run.goal), h("p", { className: "text" }, r.sentences.flatMap((x) => [x.text, x.sources.length ? h("sup", {}, x.sources.map((n) => h("a", { href: r.sources[n - 1].url, target: "_blank", rel: "noopener", ariaLabel: `Source ${n}` }, String(n)))) : null, " "])),
-      r.gaps.length ? h("p", { className: "gap" }, h("strong", {}, "Not covered: "), r.gaps.join(" "), " The agent for this part was lost.") : null),
+      r.gaps.length ? h("p", { className: "gap" }, h("strong", {}, "Not covered: "), r.gaps.join(" ")) : null),
     h("ol", { ariaLabel: "Sources" }, r.sources.map((x) => h("li", {}, h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title)))))];
 }
 
@@ -223,6 +223,7 @@ async function live(goal, scenario) {
 function choose(scenario) {
   $("hint").textContent = SCENARIOS[scenario][1];
   if (saved[scenario]) show(saved[scenario], "A saved run of this failure. Press Run it live for a new one.");
+  else $("about").textContent = "There is no saved run of this yet. Press Run it live to see it.";
 }
 
 $("scenarios").append(...Object.entries(SCENARIOS).map(([key, [name]]) => h("label", {}, h("input", { type: "radio", name: "scenario", value: key, checked: key === "lost", onchange: () => choose(key) }), name)));

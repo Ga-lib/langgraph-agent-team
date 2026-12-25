@@ -12,7 +12,7 @@ export interface SavedRun {
   events: [number, TeamEvent][];
 }
 
-export const RUNS_PER_DAY = 30;
+export const RUNS_PER_DAY = 20;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 export class Run extends DurableObject<Env> {
