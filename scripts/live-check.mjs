@@ -1,8 +1,8 @@
 // Runs failure scenarios on the live site and checks that the team recovers as promised.
 // Usage: node scripts/live-check.mjs https://quorum.xahangalib19.workers.dev lost,crash
 const [base, chosen = "lost"] = process.argv.slice(2);
-const goals = { none: "Why did the Concorde stop flying?", blip: "How did the Great Barrier Reef form?", model: "Why did the Titanic sink so quickly?", lost: "Why did the Concorde stop flying?", bad: "Why was the Suez Canal so important?", crash: "How did coffee spread around the world?", majority: "Why did the Roman Empire fall?" };
-const expected = { none: ["complete"], blip: ["complete"], model: ["complete"], lost: ["partial"], bad: ["complete"], crash: ["complete"], majority: ["stopped"] };
+const goals = { none: "Why did the Concorde stop flying?", blip: "How did the Great Barrier Reef form?", model: "Why did the Titanic sink so quickly?", lost: "Why did the Concorde stop flying?", bad: "Why was the Suez Canal so important?", misread: "Why did the Concorde stop flying?", crash: "How did coffee spread around the world?", majority: "Why did the Roman Empire fall?" };
+const expected = { none: ["complete"], blip: ["complete"], model: ["complete"], lost: ["partial"], bad: ["complete"], misread: ["complete"], crash: ["complete"], majority: ["stopped"] };
 let failed = 0;
 
 for (const [i, scenario] of chosen.split(",").entries()) {
@@ -14,8 +14,12 @@ for (const [i, scenario] of chosen.split(",").entries()) {
   const report = all("report")[0]?.report;
   const tries = all("attempt").filter((a) => a.state !== "start").map((a) => `${a.agent}${a.worker ?? ""} ${a.model} ${a.state}${a.error ? ` (${a.error})` : ""}`);
   console.log(`\n== ${scenario}: ${report?.outcome ?? "no report"} after ${(events.at(-1)[0] / 1000).toFixed(1)} s. ${response.headers.get("x-run-id")}`);
+  for (const s of all("stats")) console.log(`time ${(s.ms / 1000).toFixed(1)} s, ${s.calls} model calls`);
   console.log(tries.join("\n"));
-  for (const r of all("reviews")) for (const v of r.reviews) console.log(`round ${v.round} part ${v.id}: ${v.verdict} ${v.score} ${v.reason}`);
+  for (const r of all("reviews")) for (const v of r.reviews) {
+    console.log(`round ${v.round} part ${v.id}: ${v.verdict} ${v.score} ${v.reason}`);
+    for (const d of v.dropped ?? []) console.log(`  struck out: ${d.text} (${d.why})`);
+  }
   for (const e of [...all("crash"), ...all("resume"), ...all("fatal")]) console.log(JSON.stringify(e));
   console.log(report?.sentences.map((s) => `${s.text} [${s.sources}]`).join(" "), report?.gaps.length ? `\nMissing: ${report.gaps.join(" ")}` : "");
   console.log(`::group::Events\nRUN ${JSON.stringify({ scenario, goal: goals[scenario], at: new Date().toISOString(), events })}\n::endgroup::`);
