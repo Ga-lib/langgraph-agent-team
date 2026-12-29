@@ -18,26 +18,28 @@
   <a class="skip" href="#goal">Skip to the question box</a>
   <header class="top">
     <a class="brand" href="/">Quorum</a>
-    <nav aria-label="Page"><a href="#how">How it recovers</a><a href="https://github.com/Ga-lib/langgraph-agent-team">Code</a></nav>
+    <nav aria-label="Page"><a href="#eval">Results</a><a href="#how">How it works</a><a href="https://github.com/Ga-lib/langgraph-agent-team">Code</a></nav>
   </header>
   <main>
     <h1>One agent plans. Three research. One judges. <em>Now break one.</em></h1>
 
     <form id="form">
-      <fieldset>
-        <legend>What should go wrong?</legend>
-        <div id="scenarios" class="scenarios"></div>
-      </fieldset>
       <div class="ask">
         <label for="goal">Question for the team</label>
         <div class="field"><input id="goal" name="goal" maxlength="300" minlength="8" required value="Why did the Concorde stop flying?"><button type="submit" id="start">Run it live</button></div>
-        <p id="hint" class="hint"></p>
       </div>
+      <fieldset>
+        <legend>What should go wrong?</legend>
+        <div id="scenarios" class="scenarios"></div>
+        <p id="hint" class="hint"></p>
+      </fieldset>
     </form>
 
     <section id="run" aria-labelledby="status">
       <div class="bar"><h2 id="status" aria-live="polite">Loading a saved run</h2><button type="button" id="replay" class="plain" hidden>Play again</button><button type="button" id="share" class="plain" hidden>Copy link</button></div>
       <p id="about" class="hint"></p>
+      <dl id="stats" class="stats" hidden></dl>
+      <div id="used"></div>
       <div id="timeline" class="timeline" role="img" aria-label="Timeline of the run"></div>
       <ul class="key" aria-label="Key"><li class="k-main">Main model</li><li class="k-backup">Backup model</li><li class="k-error">Failed call</li><li class="k-live">Working</li></ul>
       <div id="log-box"><details><summary>Everything that happened, in order</summary><ol id="log"></ol></details></div>
@@ -45,12 +47,19 @@
       <div id="report"></div>
     </section>
 
+    <section id="eval" aria-labelledby="eval-title">
+      <h2 id="eval-title">One agent or a team?</h2>
+      <p class="hint">20 questions with known answers. Both sides use the same main model and the same Wikipedia search.</p>
+      <div id="eval-body"></div>
+    </section>
+
     <section id="how" aria-labelledby="how-title">
       <h2 id="how-title">How it recovers</h2>
-      <dl>
+      <dl class="steps">
         <div><dt>A call fails</dt><dd>The agent waits a moment and asks the same model again.</dd></div>
         <div><dt>The model is down</dt><dd>After two failed calls, a backup model from another family takes over.</dd></div>
         <div><dt>An agent is lost</dt><dd>Its failure becomes a normal result, so the other agents' work is kept. The answer says which part is missing.</dd></div>
+        <div><dt>A source is misread</dt><dd>The judge reads the cited text and strikes out every finding that the text does not say.</dd></div>
         <div><dt>The work is bad</dt><dd>The judge rejects it with a reason, and only that part is done again, once.</dd></div>
         <div><dt>The server crashes</dt><dd>LangGraph saves a checkpoint after every step. A new process continues from the last one.</dd></div>
         <div><dt>Too much is lost</dt><dd>With fewer than two usable results, the team stops and does not guess.</dd></div>

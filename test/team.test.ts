@@ -1,7 +1,10 @@
+import { runDurableObjectAlarm } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { within } from "../src/models";
 import { relevantText } from "../src/wikipedia";
+import { unknownNumbers } from "../src/check";
+import { isRight, PLAN, QUESTIONS, type summarise } from "../src/evaluation";
 import type { TeamEvent } from "../src/team";
 import type { SavedRun } from "../src/run";
 
@@ -61,6 +64,17 @@ describe("when something breaks", () => {
     expect(report!.outcome).toBe("complete");
   });
 
+  it("rejects a finding that misreads its source, and does that part again", async () => {
+    const { all, report } = await run("misread");
+    const first = all("reviews")[0]!.reviews[1]!;
+    expect(first).toMatchObject({ verdict: "rejected", score: 0 });
+    // One is caught by code (a number that is not in the text), one by the judge.
+    expect(first.dropped!.map((d) => d.why)).toEqual(["The cited text does not contain 1204.", "The text says nothing of the kind."]);
+    expect(all("reviews")[1]!.reviews).toMatchObject([{ id: 2, verdict: "accepted" }]);
+    expect(report!.outcome).toBe("complete");
+    expect(all("result").every((r) => r.result.sources.every((s) => !("text" in s)))).toBe(true);
+  });
+
   it("continues from the checkpoint after a crash without repeating work", async () => {
     const { all, report } = await run("crash");
     expect(all("crash")).toHaveLength(1);
@@ -100,7 +114,39 @@ describe("saved runs", () => {
   });
 });
 
+describe("run numbers", () => {
+  it("counts the model calls and the time", async () => {
+    const { all } = await run("none");
+    // Planner, three workers, judge and writer.
+    expect(all("stats")).toMatchObject([{ calls: 6 }]);
+  });
+});
+
+describe("the evaluation", () => {
+  it("has a known answer that passes its own check for every question", () => {
+    expect(QUESTIONS).toHaveLength(20);
+    for (const q of QUESTIONS) expect(isRight(q, q.answer), q.ask).toBe(true);
+    expect(isRight(QUESTIONS[0]!, "It flew in 1976.")).toBe(false);
+  });
+
+  it("asks every question both ways, one per alarm, and can be started only once", async () => {
+    expect(await (await send("/api/eval")).json()).toMatchObject({ status: "idle", done: 0, total: 40 });
+    expect(await (await site.fetch("https://quorum.test/api/eval", { method: "POST" })).json()).toMatchObject({ status: "running" });
+    const runs = (env as unknown as Env).RUNS;
+    const stub = runs.get(runs.idFromName("evaluation-1"));
+    for (let i = 0; i < PLAN.length + 5; i++) await runDurableObjectAlarm(stub);
+    const done = (await (await send("/api/eval")).json()) as { status: string; done: number; summary: ReturnType<typeof summarise>; rows: { calls: number; mode: string }[] };
+    expect(done).toMatchObject({ status: "done", done: 40, summary: { single: { asked: 20, right: 1, calls: 2 }, team: { asked: 20, calls: 6 } } });
+    expect(await (await site.fetch("https://quorum.test/api/eval", { method: "POST" })).json()).toMatchObject({ status: "done", done: 40 });
+  }, 60_000);
+});
+
 describe("helpers", () => {
+  it("finds numbers that the source does not have", () => {
+    expect(unknownNumbers("It carried 1,200 people in 1976 on 3 decks.", "In 1976 it carried 1200 people.")).toEqual([]);
+    expect(unknownNumbers("It closed in 2004.", "It closed in 2003.")).toEqual(["2004"]);
+  });
+
   it("gives up on work that takes too long", async () => {
     await expect(within(20, new Promise(() => undefined))).rejects.toThrow("longer than 0.02 seconds");
     await expect(within(1000, Promise.resolve(5))).resolves.toBe(5);

@@ -6,7 +6,7 @@ function encyclopedia(request: Request): Response {
   const query = new URL(request.url).searchParams;
   if (query.get("list") === "search") return Response.json({ query: { search: [{ title: `${query.get("srsearch")} page` }] } });
   const title = query.get("titles")!;
-  return Response.json({ query: { pages: [{ title, extract: `${title} is a well known subject with a long history that many people have written about.\nIt opened in 1976 and it closed in 2003 after costs became too high for the owners.` }] } });
+  return Response.json({ query: { pages: [{ title, extract: `${title} is a well known subject with a long history. It opened in 1976 and it closed in 2003.\nThe owners said that it closed after the costs became too high for them to carry on.` }] } });
 }
 
 /** Stands in for Workers AI. The reply depends only on which agent is asking. */
@@ -19,7 +19,13 @@ export default class extends WorkerEntrypoint {
     if (system.includes("planner")) reply = { tasks: [1, 2, 3].map((n) => ({ title: "Part " + n, question: "Question " + n + "?", search: "subject " + n })) };
     else if (system.includes("Suggest one")) reply = { search: "another subject" };
     else if (system.includes("one of three researchers")) reply = { findings: [{ text: "It closed in 2003 [1].", sources: [1, 7] }] };
-    else if (system.includes("You review")) reply = { reviews: [...user.matchAll(/^Part (\\d)/gm)].map((m) => ({ part: Number(m[1]), score: 4, reason: "Clear." })) };
+    else if (system.includes("You check research work")) reply = { reviews: user.split(/^(?=Part \\d:)/m).filter(Boolean).map((block) => ({
+      part: Number(block[5]),
+      checks: [...block.split("Findings:")[1].matchAll(/^(\\d+)\\. (.*)$/gm)].map((m) => ({ finding: Number(m[1]), supported: !m[2].includes("under the sea"), why: "The text says nothing of the kind." })),
+      score: 4, reason: "Clear.",
+    })) };
+    else if (system.includes("Give one Wikipedia")) reply = { search: "microprocessor" };
+    else if (system.includes("Answer the question in")) reply = { answer: "Intel made the 4004." };
     else reply = { sentences: [{ text: "It closed because of costs.", facts: [1, 2] }] };
     return { choices: [{ message: { content: JSON.stringify(reply) } }] };
   }

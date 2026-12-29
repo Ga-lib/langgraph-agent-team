@@ -16,15 +16,13 @@ h1 { font-weight: 750; font-size: clamp(2.2rem, 6vw, 4.6rem); line-height: .98; 
 h1 em { font-style: normal; background: linear-gradient(var(--gold), var(--gold)) 0 88% / 100% .16em no-repeat; }
 h2 { font-weight: 750; letter-spacing: -.03em; font-size: 1.6rem; line-height: 1.15; }
 
-fieldset { border: 0; margin: 0; padding: 0; } legend, .ask label { font-weight: 650; padding: 0; margin-bottom: .7rem; display: block; }
-.scenarios { display: grid; grid-template-columns: repeat(7, 1fr); border: 1px solid var(--ink); background: var(--ink); gap: 1px; }
-.scenarios label { background: var(--sheet); padding: .8rem .8rem 1rem; cursor: pointer; position: relative; line-height: 1.25; font-weight: 600; min-height: 5.2rem; }
-.scenarios label:hover { background: #fff; } .scenarios input { position: absolute; opacity: 0; }
-.scenarios label:has(:checked) { background: var(--ink); color: var(--sheet); } .scenarios label:has(:checked)::after { content: ""; position: absolute; left: .8rem; right: .8rem; bottom: .55rem; height: 4px; background: var(--gold); }
-.scenarios label:has(:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; z-index: 1; }
-.ask { margin-top: 1.6rem; } .field { display: grid; grid-template-columns: 1fr auto; border: 1px solid var(--ink); background: var(--sheet); }
-.field input { border: 0; background: none; padding: .95rem 1rem; font-size: 1.2rem; min-width: 0; } .field input:focus { outline: none; } .field:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
-#start { border: 0; background: var(--gold); font-weight: 700; padding: 0 1.6rem; } #start:hover { background: var(--ink); color: var(--sheet); } button:disabled { opacity: .6; cursor: progress; }
+fieldset { border: 0; margin: 1.4rem 0 0; padding: 0; min-width: 0; } legend, .ask label { font-weight: 650; padding: 0; margin-bottom: .6rem; display: block; }
+.field { display: grid; grid-template-columns: 1fr auto; border: 1px solid var(--ink); background: var(--sheet); }
+.field input { border: 0; background: none; padding: .95rem 1rem; font-size: 1.1rem; min-width: 0; } .field input:focus { outline: none; } .field:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
+#start, .go { border: 0; background: var(--gold); font-weight: 700; padding: 0 1.6rem; min-height: 3rem; } #start:hover, .go:hover { background: var(--ink); color: var(--sheet); } button:disabled { opacity: .6; cursor: progress; }
+.scenarios { display: flex; flex-wrap: wrap; gap: .5rem; }
+.scenarios label { display: flex; align-items: center; min-height: 2.75rem; padding: .4rem .9rem; border: 1px solid var(--ink); border-radius: 2rem; background: var(--sheet); cursor: pointer; position: relative; font-weight: 600; font-size: .95rem; line-height: 1.2; }
+.scenarios input { position: absolute; opacity: 0; } .scenarios label:has(:checked) { background: var(--ink); color: var(--sheet); } .scenarios label:has(:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; }
 .hint { color: var(--soft); font-size: .95rem; margin-top: .6rem; max-width: 60ch; }
 
 #run { margin-top: clamp(2.5rem, 6vw, 4.5rem); scroll-margin-top: 1rem; }
@@ -50,11 +48,18 @@ fieldset { border: 0; margin: 0; padding: 0; } legend, .ask label { font-weight:
 .answer ol { list-style: none; font-size: .93rem; counter-reset: s; } .answer ol li { counter-increment: s; display: grid; grid-template-columns: 1.7rem 1fr; padding: .3rem 0; } .answer ol li::before { content: counter(s); color: var(--gold); font-weight: 650; }
 .gap { border-left: 4px solid var(--gold); padding-left: 1rem; margin-top: 1.2rem; max-width: 46ch; } .answer :focus-visible { box-shadow: none; } .stopped { grid-template-columns: 1fr; }
 
-#how { padding-top: clamp(3.5rem, 8vw, 6rem); } #how h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); } dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.8rem 1.6rem; margin-top: 1.6rem; } dl div { border-top: 1px solid var(--ink); padding-top: .7rem; } dt { font-weight: 700; } dd { color: var(--soft); margin-top: .2rem; max-width: 38ch; }
+#how { padding-top: clamp(3.5rem, 8vw, 6rem); } #how h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); } .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.8rem 1.6rem; margin-top: 1.6rem; } .steps div { border-top: 1px solid var(--ink); padding-top: .7rem; } dt { font-weight: 700; } dd { color: var(--soft); margin-top: .2rem; max-width: 38ch; }
 footer { margin-top: 4.5rem; border-top: 1px solid var(--ink); padding: 1.2rem 0 3rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 3rem; color: var(--soft); font-size: .93rem; } footer p { max-width: 62ch; }
 
-@media (max-width: 62rem) { .scenarios { grid-template-columns: repeat(4, 1fr); } .scenarios label:last-child { grid-column: span 2; } }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); margin: 1rem 0 .6rem; } .stats div { background: var(--sheet); padding: .6rem .7rem; } .stats dt { font-weight: 500; font-size: .85rem; color: var(--soft); } .stats dd { color: var(--ink); font-weight: 750; font-size: 1.25rem; }
+.links { margin: .4rem 0 0 1.2rem; overflow-wrap: anywhere; } .links li, summary { padding: .35rem 0; }
+.dropped small { display: block; color: var(--bad); font-weight: 600; } .dropped s { color: var(--soft); }
+#eval { padding-top: clamp(3.5rem, 8vw, 6rem); } #eval h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); } .note { margin: 1rem 0; max-width: 65ch; }
+table { width: 100%; max-width: 40rem; border-collapse: collapse; margin: 1rem 0 1.4rem; background: var(--sheet); } th, td { border: 1px solid var(--line); padding: .6rem .5rem; text-align: left; vertical-align: top; } th[scope="row"] { font-weight: 500; } td { font-weight: 750; font-size: 1.05rem; }
+#eval details { border-top: 1px solid var(--line); padding: .3rem 0; overflow-wrap: anywhere; } #eval summary small { display: block; font-weight: 400; color: var(--soft); } .try { border-left: 4px solid var(--good); padding-left: .8rem; margin: .7rem 0; } .try.wrong { border-color: var(--bad); }
+
 @media (max-width: 46rem) {
-  .scenarios { grid-template-columns: 1fr 1fr; } .scenarios label { min-height: 4.4rem; } .tasks, dl, .answer { grid-template-columns: 1fr; } .field { grid-template-columns: 1fr; } #start { padding: .9rem; }
+  .tasks, .steps, .answer { grid-template-columns: 1fr; } .field { grid-template-columns: 1fr; }
+  .top, main, footer { width: calc(100% - 2rem); } h1 { font-size: 2.1rem; padding: 1.4rem 0; } nav { gap: 1rem; font-size: .95rem; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

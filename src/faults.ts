@@ -10,6 +10,7 @@ export const SCENARIOS = {
   model: "The main model is down",
   lost: "One agent is lost",
   bad: "One agent makes things up",
+  misread: "One agent misreads a source",
   crash: "The server crashes",
   majority: "Two agents are lost",
 } as const;
@@ -23,8 +24,8 @@ export class SimulatedCrash extends Error {
 export interface Faults {
   /** Called just before a worker asks a model. Throws when this call should fail. */
   beforeCall(worker: number, model: ModelName, attempt: number): void;
-  /** Returns text to use in place of a worker's real findings, or null. Only in the first round. */
-  replaceFindings(worker: number, round: number): string[] | null;
+  /** Returns findings to use in place of a worker's real ones, or null. Only in the first round. */
+  replaceFindings(worker: number, round: number): { text: string; sources: number[] }[] | null;
   /** Called when the judge starts. Throws once when the process should die. */
   beforeJudge(): void;
 }
@@ -40,8 +41,12 @@ export function faultsFor(scenario: Scenario): Faults {
       if (scenario === "majority" && worker >= 2) throw new Error("Connection refused (simulated)");
     },
     replaceFindings(worker, round) {
-      if (scenario !== "bad" || worker !== 2 || round > 1) return null;
-      return ["Everyone agrees that this is the most important part of the topic.", "Recent studies show an increase of 300 percent, which proves the point completely."];
+      if (worker !== 2 || round > 1) return null;
+      // Made up, with no source.
+      if (scenario === "bad") return ["Everyone agrees that this is the most important part of the topic.", "Recent studies show an increase of 300 percent, which proves the point completely."].map((text) => ({ text, sources: [] }));
+      // Names a real source, which says no such thing.
+      if (scenario === "misread") return ["The source says that this only ever happened under the sea, where no person could watch it.", "The source says that all of this was finished by the year 1204."].map((text) => ({ text, sources: [1] }));
+      return null;
     },
     beforeJudge() {
       if (scenario === "crash" && !crashed) {

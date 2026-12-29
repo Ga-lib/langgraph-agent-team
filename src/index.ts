@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { Run, RUNS_PER_DAY } from "./run.ts";
 import { SCENARIOS, type Scenario } from "./faults.ts";
+import { EVAL_VERSION } from "./evaluation.ts";
 
 export { Run };
 
@@ -36,6 +37,16 @@ app.get("/api/runs/:id", async (c) => {
   const id = z.uuid("There is no such run.").parse(c.req.param("id"));
   const saved = await c.env.RUNS.get(c.env.RUNS.idFromName(id)).saved();
   return saved ? c.json(saved) : c.json({ error: "This run does not exist. Runs are deleted after a week." }, 404);
+});
+
+const evaluation = (env: Env) => env.RUNS.get(env.RUNS.idFromName(`evaluation-${EVAL_VERSION}`));
+
+app.get("/api/eval", async (c) => c.json(await evaluation(c.env).evaluation()));
+
+app.post("/api/eval", async (c) => {
+  if (!(await c.env.LIMITER.limit({ key: c.req.header("cf-connecting-ip") ?? "local" })).success) return c.json({ error: "Wait a moment and try again." }, 429);
+  await evaluation(c.env).startEvaluation();
+  return c.json(await evaluation(c.env).evaluation());
 });
 
 app.all("/api/*", (c) => c.json({ error: "There is no such address." }, 404));

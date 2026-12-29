@@ -24,6 +24,7 @@ const SCENARIOS = {
   model: ["The main model is down", "The main model does not answer Worker 2. After two tries, the backup model takes over."],
   lost: ["One agent is lost", "Worker 2 fails on every try. The team carries on with two of three and says what is missing."],
   bad: ["One agent makes things up", "Worker 2 returns confident sentences without a source. The judge sends them back."],
+  misread: ["A source is misread", "Worker 2 names real sources for things they do not say. The judge reads the sources and rejects them."],
   crash: ["The server crashes", "The process stops just before the judge starts. A new one continues from the last checkpoint."],
   majority: ["Two agents are lost", "Only one of three parts is left. The team refuses to answer."],
 };
@@ -35,7 +36,7 @@ const rowOf = (e) => ({ planner: 0, judge: 4, writer: 5 })[e.agent] ?? e.worker;
 let run = null;
 
 function fresh(goal, scenario) {
-  return { goal, scenario, tasks: [], calls: [], cuts: [], results: {}, reviews: {}, marks: [], sources: {}, report: null, fatal: null, log: [], end: 0, live: false, id: null };
+  return { goal, scenario, tasks: [], calls: [], cuts: [], results: {}, reviews: {}, dropped: {}, marks: [], sources: {}, calls_total: null, ms: null, report: null, fatal: null, log: [], end: 0, live: false, id: null };
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -59,7 +60,8 @@ function apply(at, e) {
     }
   }
   if (e.type === "result") { run.results[e.result.id] = e.result; note(e.result.status === "failed" ? `Worker ${e.result.id} gave up after three tries.` : `Worker ${e.result.id} delivered ${e.result.findings.length} findings${e.result.round > 1 ? " in the second round" : ""}.`, e.result.status === "failed"); }
-  if (e.type === "reviews") for (const r of e.reviews) { run.reviews[r.id] = r; run.marks.push({ at, row: r.id, verdict: r.verdict }); note(`Judge on part ${r.id}: ${r.verdict}${r.score ? `, ${r.score} of 5` : ""}. ${r.reason}`, r.verdict !== "accepted"); }
+  if (e.type === "reviews") for (const r of e.reviews) { run.reviews[r.id] = r; run.marks.push({ at, row: r.id, verdict: r.verdict }); note(`Judge on part ${r.id}: ${r.verdict}${r.score ? `, ${r.score} of 5` : ""}. ${r.reason}`, r.verdict !== "accepted"); for (const d of r.dropped ?? []) { (run.dropped[r.id] ??= []).push(d); note(`Judge struck out a finding of part ${r.id}. ${d.why}`, true); } }
+  if (e.type === "stats") { run.calls_total = e.calls; run.ms = e.ms; }
   if (e.type === "crash") { run.cuts.push({ at, text: "Crash" }); for (const c of run.calls) if (c.to === null) Object.assign(c, { to: at, state: "error" }); note(`The run crashed: ${e.error}`, true); }
   if (e.type === "resume") { run.cuts.push({ at, text: "Resumed", back: true }); note(`A new process loaded the checkpoint and kept ${e.kept} finished results.`); }
   if (e.type === "report") { run.report = e.report; note({ complete: "The writer finished the answer.", partial: "The writer finished the answer and named what is missing.", stopped: "Fewer than two results were usable, so no answer was written." }[e.report.outcome], e.report.outcome === "stopped"); }
@@ -114,7 +116,8 @@ function taskCard(task) {
   const verdict = review ? { accepted: `Accepted, ${review.score} of 5. ${review.reason}`, rejected: `Rejected. ${review.reason}`, missing: review.reason }[review.verdict] : null;
   return h("article", { className: `task ${review?.verdict ?? ""}` }, h("h3", {}, task.title), h("p", { className: "q" }, task.question),
     verdict ? h("p", { className: "review" }, verdict) : null,
-    result?.findings.length ? h("ul", {}, result.findings.map((f) => h("li", {}, f.text, " ", f.sources.map((n, i) => [i ? ", " : "(", h("a", { href: result.sources[n - 1].url, target: "_blank", rel: "noopener" }, result.sources[n - 1].title)]), f.sources.length ? ")" : h("strong", {}, "No source.")))) : result || review ? null : h("p", { className: "none" }, run.sources[task.id]?.length ? `Reading ${run.sources[task.id].join(", ")}` : "Waiting for a result"));
+    run.dropped[task.id] ? h("ul", { className: "dropped" }, run.dropped[task.id].map((d) => h("li", {}, h("s", {}, d.text), h("small", {}, ` Struck out. ${d.why}`)))) : null,
+    result?.findings.length ? h("ul", {}, result.findings.filter((f) => !run.dropped[task.id]?.some((d) => d.text === f.text)).map((f) => h("li", {}, f.text, " ", f.sources.map((n, i) => [i ? ", " : "(", h("a", { href: result.sources[n - 1].url, target: "_blank", rel: "noopener" }, result.sources[n - 1].title)]), f.sources.length ? ")" : h("strong", {}, "No source.")))) : result || review ? null : h("p", { className: "none" }, run.sources[task.id]?.length ? `Reading ${run.sources[task.id].join(", ")}` : "Waiting for a result"));
 }
 
 function reportBlock() {
@@ -127,7 +130,21 @@ function reportBlock() {
     h("ol", { ariaLabel: "Sources" }, r.sources.map((x) => h("li", {}, h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title)))))];
 }
 
+/** Time, model calls and every page that was read. Runs saved before these were counted show the worker, judge and writer tries. */
+function drawStats() {
+  const pages = new Map();
+  for (const x of [...Object.values(run.results).flatMap((r) => r.sources), ...(run.report?.sources ?? [])]) pages.set(x.url, x.title);
+  const facts = [["Time", seconds(run.ms ?? run.end)], ["Model calls", String(run.calls_total ?? run.calls.length)], ["Sources", String(pages.size)]];
+  $("stats").hidden = !run.calls.length;
+  $("stats").replaceChildren(...facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
+  const open = $("used").querySelector("details")?.open ?? false;
+  $("used").replaceChildren(...(pages.size ? [h("details", { open }, h("summary", {}, "Source links"), h("ul", { className: "links" }, [...pages].map(([url, title]) => h("li", {}, link(url, title)))))] : []));
+}
+
+const link = (url, title) => h("a", { href: url, target: "_blank", rel: "noopener" }, title);
+
 function drawAll(now = run.end) {
+  drawStats();
   const text = status();
   if ($("status").textContent !== text) $("status").textContent = text;
   drawTimeline(now);
@@ -135,6 +152,47 @@ function drawAll(now = run.end) {
   $("log").replaceChildren(...run.log.map((l) => h("li", { className: l.bad ? "bad" : "" }, `${seconds(l.at)}: ${l.text}`)));
   $("tasks").replaceChildren(...run.tasks.map(taskCard));
   $("report").replaceChildren(...reportBlock());
+}
+
+// ---- The evaluation ----
+
+function evalTable({ single, team }) {
+  const rows = [["Right answers", (x) => `${x.right} of ${x.asked}`], ["Time per question", (x) => `${x.seconds} s`], ["Model calls per question", (x) => String(x.calls)]];
+  return h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", { scope: "col" }, "One agent"), h("th", { scope: "col" }, "Agent team"))),
+    h("tbody", {}, rows.map(([name, value]) => h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, value(single)), h("td", {}, value(team))))));
+}
+
+function evalQuestion(data, q, n) {
+  const mine = data.rows.filter((r) => r.n === n).sort((a, b) => a.mode.localeCompare(b.mode));
+  if (!mine.length) return null;
+  const mark = (mode) => { const r = mine.find((x) => x.mode === mode); return r ? (r.right ? "right" : "wrong") : "not asked yet"; };
+  return h("details", {}, h("summary", {}, `${n + 1}. ${q.ask}`, h("small", {}, ` One agent: ${mark("single")}. Team: ${mark("team")}.`)),
+    h("p", {}, h("strong", {}, "Known answer: "), q.answer),
+    mine.map((r) => h("div", { className: r.right ? "try right" : "try wrong" }, h("p", {}, h("strong", {}, `${r.mode === "team" ? "Team" : "One agent"}, ${seconds(r.ms)}, ${r.calls} calls: `), r.answer), h("p", { className: "hint" }, r.sources.flatMap((x, i) => [i ? ", " : "", link(x.url, x.title)])))));
+}
+
+async function showEval(method = "GET") {
+  let data;
+  try {
+    const response = await fetch("/api/eval", { method });
+    data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+  } catch (error) {
+    $("eval-body").replaceChildren(h("p", { className: "hint" }, `The results could not be loaded. ${error.message}`), h("button", { type: "button", className: "plain", onclick: () => showEval() }, "Try again"));
+    return;
+  }
+  const note = {
+    idle: "Not run yet. It takes about 10 minutes and runs on the server, so you can leave the page.",
+    running: `Running: ${data.done} of ${data.total} answers so far.`,
+    stopped: `Paused at ${data.done} of ${data.total}: today's free model allowance is used up.`,
+    done: `Run on ${new Date(data.finished).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. An answer is right only if it has every part of the known answer.`,
+  }[data.status];
+  const open = [...$("eval-body").querySelectorAll("details")].map((d) => d.open);
+  $("eval-body").replaceChildren(...[h("p", { className: "note" }, note),
+    data.status === "idle" || data.status === "stopped" ? h("button", { type: "button", className: "go", onclick: () => showEval("POST") }, data.status === "idle" ? "Run the evaluation" : "Continue the evaluation") : null,
+    data.done ? evalTable(data.summary) : null, ...data.questions.map((q, n) => evalQuestion(data, q, n))].filter(Boolean));
+  [...$("eval-body").querySelectorAll("details")].forEach((d, i) => (d.open = open[i] ?? false));
+  if (data.status === "running") setTimeout(showEval, 10_000);
 }
 
 // ---- Playing saved runs and running live ----
@@ -222,8 +280,14 @@ async function live(goal, scenario) {
 
 function choose(scenario) {
   $("hint").textContent = SCENARIOS[scenario][1];
-  if (saved[scenario]) show(saved[scenario], "A saved run of this failure. Press Run it live for a new one.");
-  else $("about").textContent = "There is no saved run of this yet. Press Run it live to see it.";
+  if (saved[scenario]) return show(saved[scenario], "A saved run of this failure. Press Run it live for a new one.");
+  ticket++;
+  current = null;
+  run = fresh($("goal").value, scenario);
+  drawAll();
+  buttons(null);
+  $("status").textContent = "Ready";
+  $("about").textContent = "There is no saved run of this yet. Press Run it live to see it.";
 }
 
 $("scenarios").append(...Object.entries(SCENARIOS).map(([key, [name]]) => h("label", {}, h("input", { type: "radio", name: "scenario", value: key, checked: key === "lost", onchange: () => choose(key) }), name)));
@@ -235,6 +299,7 @@ $("share").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(link); $("share").textContent = "Copied"; } catch { prompt("Copy this link", link); }
 });
 addEventListener("resize", () => run && drawTimeline(run.end));
+showEval();
 
 const shared = new URLSearchParams(location.search).get("run");
 saved = await fetch("/data/runs.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
