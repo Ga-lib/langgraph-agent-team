@@ -13,6 +13,7 @@ export const SCENARIOS = {
   misread: "One agent misreads a source",
   crash: "The server crashes",
   majority: "Two agents are lost",
+  unsure: "The judge is unsure",
 } as const;
 
 export type Scenario = keyof typeof SCENARIOS;
@@ -28,6 +29,8 @@ export interface Faults {
   replaceFindings(worker: number, round: number): { text: string; sources: number[] }[] | null;
   /** Called when the judge starts. Throws once when the process should die. */
   beforeJudge(): void;
+  /** True when the judge should be treated as unsure about this part. */
+  unsure(worker: number): boolean;
 }
 
 export function faultsFor(scenario: Scenario): Faults {
@@ -48,6 +51,7 @@ export function faultsFor(scenario: Scenario): Faults {
       if (scenario === "misread") return ["The source says that this only ever happened under the sea, where no person could watch it.", "The source says that all of this was finished by the year 1204."].map((text) => ({ text, sources: [1] }));
       return null;
     },
+    unsure: (worker) => scenario === "unsure" && worker === 2,
     beforeJudge() {
       if (scenario === "crash" && !crashed) {
         crashed = true;

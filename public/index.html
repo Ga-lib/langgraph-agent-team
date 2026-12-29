@@ -43,8 +43,15 @@
       <div id="timeline" class="timeline" role="img" aria-label="Timeline of the run"></div>
       <ul class="key" aria-label="Key"><li class="k-main">Main model</li><li class="k-backup">Backup model</li><li class="k-error">Failed call</li><li class="k-live">Working</li></ul>
       <div id="log-box"><details><summary>Everything that happened, in order</summary><ol id="log"></ol></details></div>
+      <div id="recalled"></div>
       <div id="tasks" class="tasks"></div>
       <div id="report"></div>
+    </section>
+
+    <section id="memory" aria-labelledby="memory-title">
+      <h2 id="memory-title">Your memory</h2>
+      <p class="hint">Facts that passed the judge are kept for this browser only, for 30 days, and offered to later questions.</p>
+      <div id="memory-body"></div>
     </section>
 
     <section id="eval" aria-labelledby="eval-title">
@@ -62,6 +69,7 @@
         <div><dt>A source is misread</dt><dd>The judge reads the cited text and strikes out every finding that the text does not say.</dd></div>
         <div><dt>The work is bad</dt><dd>The judge rejects it with a reason, and only that part is done again, once.</dd></div>
         <div><dt>The server crashes</dt><dd>LangGraph saves a checkpoint after every step. A new process continues from the last one.</dd></div>
+        <div><dt>The judge is unsure</dt><dd>The run pauses at its checkpoint. You approve, edit or reject the draft, and nothing is researched again.</dd></div>
         <div><dt>Too much is lost</dt><dd>With fewer than two usable results, the team stops and does not guess.</dd></div>
       </dl>
     </section>

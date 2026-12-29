@@ -27,6 +27,7 @@ const SCENARIOS = {
   misread: ["A source is misread", "Worker 2 names real sources for things they do not say. The judge reads the sources and rejects them."],
   crash: ["The server crashes", "The process stops just before the judge starts. A new one continues from the last checkpoint."],
   majority: ["Two agents are lost", "Only one of three parts is left. The team refuses to answer."],
+  unsure: ["The judge is unsure", "The run pauses with a draft. You approve, edit or reject it, and it continues from the checkpoint."],
 };
 const ROWS = ["Planner", "Worker 1", "Worker 2", "Worker 3", "Judge", "Writer"];
 const rowOf = (e) => ({ planner: 0, judge: 4, writer: 5 })[e.agent] ?? e.worker;
@@ -36,7 +37,7 @@ const rowOf = (e) => ({ planner: 0, judge: 4, writer: 5 })[e.agent] ?? e.worker;
 let run = null;
 
 function fresh(goal, scenario) {
-  return { goal, scenario, tasks: [], calls: [], cuts: [], results: {}, reviews: {}, dropped: {}, marks: [], sources: {}, calls_total: null, ms: null, report: null, fatal: null, log: [], end: 0, live: false, id: null };
+  return { goal, scenario, tasks: [], calls: [], cuts: [], results: {}, reviews: {}, dropped: {}, marks: [], sources: {}, calls_total: null, ms: null, report: null, draft: null, why: [], recalled: [], learned: [], fatal: null, log: [], end: 0, live: false, id: null, mine: false, deciding: false, problem: "" };
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -64,13 +65,21 @@ function apply(at, e) {
   if (e.type === "stats") { run.calls_total = e.calls; run.ms = e.ms; }
   if (e.type === "crash") { run.cuts.push({ at, text: "Crash" }); for (const c of run.calls) if (c.to === null) Object.assign(c, { to: at, state: "error" }); note(`The run crashed: ${e.error}`, true); }
   if (e.type === "resume") { run.cuts.push({ at, text: "Resumed", back: true }); note(`A new process loaded the checkpoint and kept ${e.kept} finished results.`); }
-  if (e.type === "report") { run.report = e.report; note({ complete: "The writer finished the answer.", partial: "The writer finished the answer and named what is missing.", stopped: "Fewer than two results were usable, so no answer was written." }[e.report.outcome], e.report.outcome === "stopped"); }
+  if (e.type === "memory") { run.recalled = e.facts; note(`${e.facts.length} saved facts from your earlier runs fit this question.`); }
+  if (e.type === "learned") { run.learned = e.facts; note(`Saved ${e.facts.length} facts to your memory.`); }
+  if (e.type === "draft") { run.draft = e.report; run.why = e.why; note(`The judge was unsure, so the run paused. ${e.why.join(" ")}`); }
+  if (e.type === "report") {
+    run.report = e.report;
+    if (e.report.human) note({ approved: "A person approved the answer.", edited: "A person edited the answer.", rejected: "A person rejected the answer." }[e.report.human], e.report.human === "rejected");
+    else note({ complete: "The writer finished the answer.", partial: "The writer finished the answer and named what is missing.", stopped: "Fewer than two results were usable, so no answer was written." }[e.report.outcome], e.report.outcome === "stopped");
+  }
   if (e.type === "fatal") { run.fatal = e.error; note(e.error, true); }
 }
 
 function status() {
   if (run.fatal) return `The run stopped. ${run.fatal}`;
-  if (run.report) return { complete: `Answered in ${seconds(run.end)}, with all three parts`, partial: `Answered in ${seconds(run.end)}, with ${3 - run.report.gaps.length} of 3 parts`, stopped: "Stopped on purpose: too much was missing" }[run.report.outcome];
+  if (run.report) return { complete: `Answered in ${seconds(run.end)}, with all three parts`, partial: `Answered in ${seconds(run.end)}, with ${3 - run.report.gaps.length} of 3 parts`, stopped: "Stopped on purpose: too much was missing", rejected: "Rejected by a person" }[run.report.outcome];
+  if (run.draft) return run.mine ? "Paused for your decision" : "Paused for a person to decide";
   if (run.cuts.at(-1)?.text === "Crash") return "Crashed. Starting again from the checkpoint";
   const busy = run.calls.filter((c) => c.to === null);
   if (busy.some((c) => c.row === 5)) return "Writing the answer";
@@ -120,12 +129,38 @@ function taskCard(task) {
     result?.findings.length ? h("ul", {}, result.findings.filter((f) => !run.dropped[task.id]?.some((d) => d.text === f.text)).map((f) => h("li", {}, f.text, " ", f.sources.map((n, i) => [i ? ", " : "(", h("a", { href: result.sources[n - 1].url, target: "_blank", rel: "noopener" }, result.sources[n - 1].title)]), f.sources.length ? ")" : h("strong", {}, "No source.")))) : result || review ? null : h("p", { className: "none" }, run.sources[task.id]?.length ? `Reading ${run.sources[task.id].join(", ")}` : "Waiting for a result"));
 }
 
+const answerText = (r) => r.sentences.flatMap((x) => [x.text, x.sources.length ? h("sup", {}, x.sources.map((n) => h("a", { href: r.sources[n - 1].url, target: "_blank", rel: "noopener", ariaLabel: `Source ${n}` }, String(n)))) : null, " "]);
+
+/** The draft of a paused run. Only the person who started it gets the buttons. */
+function reviewBlock() {
+  const draft = run.draft;
+  const why = h("p", { className: "hint" }, `The judge was unsure. ${run.why.join(" ")}`);
+  if (!run.mine || !run.id) return h("div", { className: "review-box" }, h("h2", {}, "Waiting for a decision"), h("p", {}, answerText(draft)), why);
+  const box = h("textarea", { id: "edit", rows: 8, maxLength: 3000, value: draft.sentences.map((x) => x.text).join(" ") });
+  const button = (action, label, look) => h("button", { type: "button", className: look, disabled: run.deciding, onclick: () => decide(action, box.value) }, label);
+  return h("div", { className: "review-box" }, h("h2", {}, "Check this answer"), why, h("p", {}, answerText(draft)),
+    h("ol", { className: "links" }, draft.sources.map((x) => h("li", {}, link(x.url, x.title)))),
+    h("label", { htmlFor: "edit" }, "To change the answer, edit it here"), box,
+    h("div", { className: "choices" }, button("approve", "Approve", "go"), button("edit", "Publish my edit", "other"), button("reject", "Reject", "other")),
+    run.problem ? h("p", { className: "gap", role: "alert" }, run.problem) : null);
+}
+
+function memoryBlock() {
+  const used = run.report?.used ?? run.draft?.used ?? [];
+  return [
+    run.recalled.length ? h("div", { className: "recalled" }, h("h3", {}, `From your memory: ${run.recalled.length} offered${run.report || run.draft ? `, ${used.length} used` : ""}`),
+      h("ul", {}, run.recalled.map((f) => h("li", { className: used.includes(f.text) ? "used" : "" }, used.includes(f.text) ? h("strong", {}, "Used. ") : null, f.text, " ", h("small", {}, "(", link(f.url, f.title), `, from "${f.goal}")`))))) : null,
+  ];
+}
+
 function reportBlock() {
   const r = run.report;
-  if (!r) return [];
+  if (!r) return run.draft ? [reviewBlock()] : [];
+  if (r.outcome === "rejected") return [h("div", { className: "answer stopped" }, h("div", {}, h("h2", {}, "No answer"), h("p", { className: "text" }, "A person read the draft and rejected it.")))];
   if (r.outcome === "stopped") return [h("div", { className: "answer stopped" }, h("div", {}, h("h2", {}, "No answer, on purpose"), h("p", { className: "text" }, `Only ${3 - r.gaps.length} of 3 parts could be used. An answer from so little research could look complete and be wrong, so the team stopped.`), h("p", { className: "gap" }, `Missing: ${r.gaps.join(" ")}`)))];
   return [h("div", { className: "answer" },
-    h("div", {}, h("h2", {}, run.goal), h("p", { className: "text" }, r.sentences.flatMap((x) => [x.text, x.sources.length ? h("sup", {}, x.sources.map((n) => h("a", { href: r.sources[n - 1].url, target: "_blank", rel: "noopener", ariaLabel: `Source ${n}` }, String(n)))) : null, " "])),
+    h("div", {}, h("h2", {}, run.goal), h("p", { className: "text" }, answerText(r)),
+      r.human ? h("p", { className: "gap" }, r.human === "approved" ? "Approved by a person." : "Edited by a person. Changed sentences have no source numbers.") : null,
       r.gaps.length ? h("p", { className: "gap" }, h("strong", {}, "Not covered: "), r.gaps.join(" ")) : null),
     h("ol", { ariaLabel: "Sources" }, r.sources.map((x) => h("li", {}, h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title)))))];
 }
@@ -151,7 +186,44 @@ function drawAll(now = run.end) {
   $("timeline").ariaLabel = `Timeline. ${run.log.map((l) => l.text).join(" ")}`;
   $("log").replaceChildren(...run.log.map((l) => h("li", { className: l.bad ? "bad" : "" }, `${seconds(l.at)}: ${l.text}`)));
   $("tasks").replaceChildren(...run.tasks.map(taskCard));
+  $("recalled").replaceChildren(...memoryBlock().filter(Boolean));
   $("report").replaceChildren(...reportBlock());
+}
+
+// ---- Memory and decisions ----
+
+async function showMemory() {
+  const response = await fetch("/api/memory").catch(() => null);
+  if (!response?.ok) return $("memory-body").replaceChildren(h("p", { className: "hint" }, "Your memory could not be loaded."));
+  const { facts } = await response.json();
+  const open = $("memory-body").querySelector("details")?.open ?? false;
+  $("memory-body").replaceChildren(...(facts.length
+    ? [h("details", { open }, h("summary", {}, `${facts.length} saved ${facts.length === 1 ? "fact" : "facts"}`), h("ul", { className: "links" }, facts.map((f) => h("li", {}, f.text, " ", h("small", {}, "(", link(f.url, f.title), ")"))))),
+      h("button", { type: "button", className: "plain", onclick: async () => { await fetch("/api/memory", { method: "DELETE" }).catch(() => null); showMemory(); } }, "Forget all")]
+    : [h("p", { className: "hint" }, "Nothing saved yet. Run a question and its checked facts appear here.")]));
+}
+
+async function decide(action, text) {
+  const mine = ticket;
+  const here = run;
+  here.deciding = true;
+  here.problem = "";
+  for (const b of document.querySelectorAll(".choices button")) b.disabled = true;
+  try {
+    const response = await fetch(`/api/runs/${here.id}/decision`, { method: "POST", body: JSON.stringify({ action, ...(action === "edit" ? { text } : {}) }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    if (mine !== ticket) return;
+    for (const [at, event] of data.events) { current.events.push([at, event]); apply(at, event); }
+    drawAll();
+    showMemory();
+  } catch (error) {
+    // Only the message and the buttons change, so the person's edit is not lost.
+    here.deciding = false;
+    here.problem = error.message;
+    for (const b of document.querySelectorAll(".choices button")) b.disabled = false;
+    if (mine === ticket) $("about").textContent = error.message;
+  }
 }
 
 // ---- The evaluation ----
@@ -212,6 +284,7 @@ function show(data, about, id = null) {
   ticket++;
   current = { ...data, id };
   run = fresh(data.goal, data.scenario);
+  Object.assign(run, { id, mine: Boolean(data.mine) });
   for (const [at, event] of data.events) apply(at, event);
   $("about").textContent = about;
   buttons(id);
@@ -221,6 +294,7 @@ function show(data, about, id = null) {
 async function play(data) {
   const mine = ++ticket;
   run = fresh(data.goal, data.scenario);
+  Object.assign(run, { id: data.id, mine: Boolean(data.mine) });
   const start = performance.now();
   let next = 0;
   const speed = calm ? Infinity : 1.5;
@@ -239,7 +313,8 @@ async function play(data) {
 async function live(goal, scenario) {
   const mine = ++ticket;
   run = fresh(goal, scenario);
-  current = { goal, scenario, events: [] };
+  run.mine = true;
+  current = { goal, scenario, events: [], mine: true };
   $("about").textContent = "Running live.";
   $("start").disabled = true;
   buttons(null);
@@ -268,8 +343,16 @@ async function live(goal, scenario) {
       }
       if (mine === ticket) drawAll();
     }
-    if (!run.report && !run.fatal && mine === ticket) throw new Error("The connection closed before the team finished.");
-    if (mine === ticket) { current.id = id; $("about").textContent = "This run was live. Its link works for a week."; buttons(id); }
+    if (!run.report && !run.draft && !run.fatal && mine === ticket) throw new Error("The connection closed before the team finished.");
+    if (mine === ticket) {
+      current.id = run.id = id;
+      $("about").textContent = "This run was live. Its link works for a week.";
+      buttons(id);
+      // A paused run stays reachable after a reload.
+      if (run.draft && !run.report) history.replaceState(null, "", `/?run=${id}`);
+      drawAll();
+    }
+    showMemory();
   } catch (error) {
     if (mine === ticket) { run.fatal = error.message; if (!run.calls.length) { $("status").textContent = "The run did not start"; $("about").textContent = error.message; } else drawAll(); }
   } finally {
@@ -300,6 +383,8 @@ $("share").addEventListener("click", async () => {
 });
 addEventListener("resize", () => run && drawTimeline(run.end));
 showEval();
+// Asked first, so that the visitor has an id before anything else.
+await showMemory();
 
 const shared = new URLSearchParams(location.search).get("run");
 saved = await fetch("/data/runs.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));

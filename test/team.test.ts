@@ -10,13 +10,15 @@ import { unknownNumbers } from "../src/check";
 import { isRight, PLAN, QUESTIONS, type summarise } from "../src/evaluation";
 import { runTeam, type TeamEvent } from "../src/team";
 import type { SavedRun } from "../src/run";
+import { relevantFacts, type Fact } from "../src/memory";
 
 const site = (exports as unknown as { default: Fetcher }).default;
-const send = (path: string, body?: unknown) => site.fetch(`https://quorum.test${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {});
+const send = (path: string, body?: unknown, cookie = "", method = body ? "POST" : "GET") => site.fetch(`https://quorum.test${path}`, { method, headers: { cookie }, ...(body ? { body: JSON.stringify(body) } : {}) });
+const newVisitor = () => `quorum_visitor=${crypto.randomUUID()}`;
 
 /** Starts a real run through the API, with stand-in models, and reads all of its events. */
-async function run(scenario: string) {
-  const response = await send("/api/runs", { goal: "Why did it close?", scenario });
+async function run(scenario: string, cookie = newVisitor(), goal = "Why did it close?") {
+  const response = await send("/api/runs", { goal, scenario }, cookie);
   expect(response.status).toBe(200);
   const lines = (await response.text()).trim().split("\n").map((l) => JSON.parse(l) as [number, TeamEvent]);
   const events = lines.map(([, e]) => e);
@@ -32,7 +34,8 @@ describe("when nothing breaks", () => {
     // All three start before any of them ends.
     expect(order.slice(2, 5).sort()).toEqual(["worker1 start", "worker2 start", "worker3 start"]);
     expect(order.slice(-4)).toEqual(["judge start", "judge end", "write start", "write end"]);
-    expect(all("result").map((r) => r.result.findings[0])).toEqual(Array(3).fill({ text: "It closed in 2003.", sources: [1] }));
+    expect(all("result").map((r) => r.result.findings[0]!.sources)).toEqual([[1], [1], [1]]);
+    expect(all("result").every((r) => /part \d: it closed in 2003\.$/.test(r.result.findings[0]!.text))).toBe(true);
     expect(report).toMatchObject({ outcome: "complete", gaps: [], sentences: [{ sources: [1, 2] }] });
     expect(report!.sources).toHaveLength(3);
   });
@@ -155,8 +158,9 @@ describe("when the judge numbers the parts by their position", () => {
 
 describe("saved runs", () => {
   it("can be opened again with the same events", async () => {
-    const { id, events } = await run("lost");
-    const saved = (await (await send(`/api/runs/${id}`)).json()) as SavedRun;
+    const me = newVisitor();
+    const { id, events } = await run("lost", me);
+    const saved = (await (await send(`/api/runs/${id}`, undefined, me)).json()) as SavedRun;
     expect(saved).toMatchObject({ goal: "Why did it close?", scenario: "lost" });
     expect(saved.events.map(([, e]) => e)).toEqual(events);
   });
@@ -174,6 +178,109 @@ describe("saved runs", () => {
     for (let i = 0; i < 21; i++) results.push(await counter.spend());
     expect(results.filter(Boolean)).toHaveLength(20);
     expect(results.at(-1)).toBe(false);
+  });
+});
+
+const memoryOf = async (cookie: string) => ((await (await send("/api/memory", undefined, cookie)).json()) as { facts: Fact[] }).facts;
+const decide = async (id: string, cookie: string, body: object) => {
+  const response = await send(`/api/runs/${id}/decision`, body, cookie);
+  const data = (await response.json()) as { events?: [number, TeamEvent][]; error?: string };
+  const events = (data.events ?? []).map(([, e]) => e);
+  return { status: response.status, error: data.error, events, report: events.find((e) => e.type === "report")?.report };
+};
+
+describe("memory", () => {
+  it("saves facts from a run, uses them later and says which ones", async () => {
+    const me = newVisitor();
+    const first = await run("none", me);
+    expect(first.all("memory")).toEqual([]);
+    expect(first.all("learned")[0]!.facts).toHaveLength(3);
+    expect(await memoryOf(me)).toHaveLength(3);
+
+    const second = await run("none", me, "When did it close down?");
+    const recalled = second.all("memory")[0]!.facts;
+    expect(recalled.map((f) => f.goal)).toEqual(["Why did it close?", "Why did it close?", "Why did it close?"]);
+    expect(second.report!.used).toEqual([recalled[0]!.text]);
+    expect(second.report!.sentences.at(-1)).toMatchObject({ text: "It was known before." });
+    expect(second.report!.sources.map((s) => s.url)).toContain(recalled[0]!.url);
+    expect(await memoryOf(me)).toHaveLength(6);
+  });
+
+  it("keeps each visitor's memory apart, also in shared run links", async () => {
+    const me = newVisitor();
+    const other = newVisitor();
+    await run("none", me);
+    const second = await run("none", me, "When did it close down?");
+    const theirs = await run("none", other, "When did it close down?");
+    expect(theirs.all("memory")).toEqual([]);
+    expect(theirs.report!.used).toBeUndefined();
+
+    const shared = (await (await send(`/api/runs/${second.id}`, undefined, other)).json()) as SavedRun & { mine: boolean };
+    expect(shared.mine).toBe(false);
+    expect(shared.events.filter(([, e]) => e.type === "memory" || e.type === "learned")).toEqual([]);
+    expect(shared.events.find(([, e]) => e.type === "report")![1]).not.toHaveProperty("report.used");
+
+    await send("/api/memory", undefined, other, "DELETE");
+    expect(await memoryOf(me)).toHaveLength(6);
+    await send("/api/memory", undefined, me, "DELETE");
+    expect(await memoryOf(me)).toEqual([]);
+  });
+
+  it("gives a new visitor a cookie that page scripts cannot read", async () => {
+    const cookie = (await send("/api/memory")).headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^quorum_visitor=[0-9a-f-]{36};.*HttpOnly.*Secure.*SameSite=Lax/);
+  });
+
+  it("recalls only facts that share words with the question", () => {
+    const fact = { text: "Concorde last flew in 2003.", title: "Concorde", url: "u", goal: "Why did the Concorde stop flying?" };
+    expect(relevantFacts("Who built the Concorde?", [fact])).toEqual([fact]);
+    expect(relevantFacts("How did the Roman Empire fall?", [fact])).toEqual([]);
+  });
+});
+
+describe("when the judge is unsure", () => {
+  it("pauses with a draft, and continues from the checkpoint when the person approves", async () => {
+    const me = newVisitor();
+    const { id, all, report } = await run("unsure", me);
+    expect(report).toBeUndefined();
+    expect(all("draft")[0]!.why).toEqual(["Part 2: The judge said it was not sure."]);
+    expect(all("learned")).toEqual([]);
+    expect(await (await send(`/api/runs/${id}`, undefined, me)).json()).toMatchObject({ mine: true, waiting: true });
+
+    const after = await decide(id, me, { action: "approve" });
+    expect(after.report).toMatchObject({ human: "approved", outcome: "complete", sentences: all("draft")[0]!.report.sentences });
+    // Only the last step runs: nothing is researched, judged or written again.
+    expect(after.events.flatMap((e) => (e.type === "node" || e.type === "attempt" ? [e.type === "node" ? e.node : e.agent] : []))).toEqual(["approve", "approve"]);
+    expect(after.events.at(-1)).toMatchObject({ type: "stats", calls: 6 });
+    expect(await memoryOf(me)).toHaveLength(3);
+    expect(await (await send(`/api/runs/${id}`, undefined, me)).json()).toMatchObject({ waiting: false });
+    expect((await decide(id, me, { action: "reject" })).status).toBe(409);
+  });
+
+  it("publishes the person's words and keeps sources only on unchanged sentences", async () => {
+    const me = newVisitor();
+    const { id, all } = await run("unsure", me);
+    const kept = all("draft")[0]!.report.sentences[0]!;
+    const after = await decide(id, me, { action: "edit", text: `${kept.text} I added this line.` });
+    expect(after.report).toMatchObject({ human: "edited", sentences: [kept, { text: "I added this line.", sources: [] }] });
+    expect(await memoryOf(me)).toEqual([]);
+  });
+
+  it("publishes no answer when the person rejects it", async () => {
+    const me = newVisitor();
+    const { id } = await run("unsure", me);
+    expect((await decide(id, me, { action: "reject" })).report).toMatchObject({ outcome: "rejected", sentences: [], sources: [], human: "rejected" });
+    expect(await memoryOf(me)).toEqual([]);
+  });
+
+  it("lets only the person who started the run decide, once", async () => {
+    const me = newVisitor();
+    const { id } = await run("unsure", me);
+    expect((await decide(id, newVisitor(), { action: "approve" })).status).toBe(403);
+    expect((await decide(id, me, { action: "edit" })).status).toBe(400);
+    expect((await decide(id, me, { action: "publish" })).status).toBe(400);
+    const both = await Promise.all([decide(id, me, { action: "approve" }), decide(id, me, { action: "reject" })]);
+    expect(both.map((b) => b.status).sort()).toEqual([200, 409]);
   });
 });
 

@@ -2,7 +2,7 @@
 
 [![Quorum checks](https://github.com/Ga-lib/langgraph-agent-team/actions/workflows/checks.yml/badge.svg)](https://github.com/Ga-lib/langgraph-agent-team/actions/workflows/checks.yml)
 
-A multi-agent pipeline in LangGraph. One agent plans, three research at the same time and one judges their work. You can break an agent on purpose and watch the team recover.
+A multi-agent pipeline in LangGraph. One agent plans, three research at the same time and one judges their work. It remembers checked facts for each visitor and asks a person when the judge is unsure. You can break an agent on purpose and watch the team recover.
 
 **Live:** <https://quorum.xahangalib19.workers.dev> (no sign-up)
 
@@ -18,9 +18,25 @@ A multi-agent pipeline in LangGraph. One agent plans, three research at the same
 | One agent's honesty | The judge rejects findings without a source. Only that part is done again, once | Corrected answer |
 | A source (misread) | The judge reads the cited text and strikes out what it does not say. Only that part is done again, once | Corrected answer |
 | The server | A new process loads the last LangGraph checkpoint and repeats nothing | Full answer |
+| The judge's certainty | Pauses at the checkpoint until a person approves, edits or rejects the draft | The person decides |
 | Two agents | Stops, because one third of the research is not enough | No answer, and the reason |
 
 Failures are thrown at the same points where real ones happen ([`src/faults.ts`](src/faults.ts)), so the recovery code cannot tell the difference. Real failures go down the same path. In testing, a model sometimes returned broken JSON and the retry fixed it.
+
+## Memory
+
+After a run, one checked fact from each accepted part is saved. A later question that shares words with a saved fact is offered up to four of them, and the page shows which ones the writer used, with their source.
+
+- Each visitor has a separate store, found by a random id in an `HttpOnly` cookie. There are no accounts and nothing else about the visitor is kept.
+- Someone who opens your shared run link does not see which facts came from your memory or were saved to it. The answer itself is shared, including anything the writer took from a saved fact.
+- A store keeps the newest 30 facts and is deleted 30 days after its last new fact. **Forget all** on the page deletes it at once.
+- Choosing what to recall is done in code, so it costs no model call.
+
+## When the judge is unsure
+
+The run pauses with a draft when an accepted part was borderline (3 of 5), the judge said it was not sure, or it skipped a finding. LangGraph stops before the `approve` step, so the state waits in the checkpoint. **Approve** publishes the draft, **edit** publishes your text (changed sentences lose their source numbers) and **reject** publishes nothing. Nothing is researched or written again, and only the person who started the run can decide, once. Answers that were edited or rejected are not saved to memory.
+
+To see it at will, choose **The judge is unsure** before a run.
 
 ## One agent or a team?
 
@@ -59,6 +75,10 @@ flowchart LR
   J -->|weak work, once| W2
   J -->|two or more accepted| R[write]
   J -->|fewer than two| X[stop]
+  M[(visitor's memory)] -.-> R
+  R -->|judge unsure| H[approve<br>waits for a person]
+  R -->|sure| D((Answer))
+  H --> D
 ```
 
 - **Parallel work** uses LangGraph's `Send`. The workers write to the same list, and a reducer joins their results.
@@ -73,6 +93,7 @@ flowchart LR
 | --- | --- |
 | `src/team.ts` | The graph, the agents and the recovery steps |
 | `src/check.ts` | The number check |
+| `src/memory.ts` | Choosing which saved facts fit a question |
 | `src/single.ts`, `src/evaluation.ts` | The single agent, the questions and the scoring |
 | `src/faults.ts` | The failures you can switch on |
 | `src/checkpoints.ts` | LangGraph checkpoints in SQLite |
@@ -100,6 +121,10 @@ It runs on the free Cloudflare Workers plan with Gemma 4 and GPT-OSS. The site s
 - The free plan has a daily model allowance. The site starts at most 20 live runs per day.
 - The crash is an exception inside the graph and not a killed machine. The recovery is the same: a new graph and the saved checkpoint.
 - Wikipedia is the only source, and only in English.
+- Memory matches words, not meaning, so it can offer a fact that does not help or miss one that would.
+- Memory belongs to one browser. Clearing cookies loses it.
+- A paused run waits for up to a week and is then deleted.
+- The evaluation runs without memory and without pauses.
 
 ## License
 

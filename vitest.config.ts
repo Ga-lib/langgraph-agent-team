@@ -18,7 +18,7 @@ export default class extends WorkerEntrypoint {
     let reply;
     if (system.includes("planner")) reply = { tasks: [1, 2, 3].map((n) => ({ title: "Part " + n, question: "Question " + n + "?", search: "subject " + n })) };
     else if (system.includes("Suggest one")) reply = { search: "another subject" };
-    else if (system.includes("one of three researchers")) reply = { findings: [{ text: "It closed in 2003 [1].", sources: [1, 7] }] };
+    else if (system.includes("one of three researchers")) reply = { findings: [{ text: "Asked " + user.match(/question: (.*)/)[1] + " part " + user.match(/Question (\\d)/)[1] + ": it closed in 2003 [1].", sources: [1, 7] }] };
     else if (system.includes("You check research work")) reply = { reviews: user.split(/^(?=Part \\d:)/m).filter(Boolean).map((block) => ({
       part: Number(block[5]),
       checks: [...block.split("Findings:")[1].matchAll(/^(\\d+)\\. (.*)$/gm)].map((m) => ({ finding: Number(m[1]), supported: !m[2].includes("under the sea"), why: "The text says nothing of the kind." })),
@@ -26,7 +26,8 @@ export default class extends WorkerEntrypoint {
     })) };
     else if (system.includes("Give one Wikipedia")) reply = { search: "microprocessor" };
     else if (system.includes("Answer the question in")) reply = { answer: "Intel made the 4004." };
-    else reply = { sentences: [{ text: "It closed because of costs.", facts: [1, 2] }] };
+    // A saved fact is cited too, when one is offered.
+    else reply = { sentences: [{ text: "It closed because of costs.", facts: [1, 2] }, ...[...user.matchAll(/^\\[(\\d+)\\] .*\\(saved earlier\\)$/gm)].slice(0, 1).map((m) => ({ text: "It was known before.", facts: [Number(m[1])] }))] };
     return { choices: [{ message: { content: JSON.stringify(reply) } }] };
   }
 }`;
