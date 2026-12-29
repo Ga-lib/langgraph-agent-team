@@ -1,3 +1,4 @@
+import { answerAlone } from "../src/single.ts";
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -133,7 +134,7 @@ describe("the evaluation", () => {
     expect(await (await send("/api/eval")).json()).toMatchObject({ status: "idle", done: 0, total: 40 });
     expect(await (await site.fetch("https://quorum.test/api/eval", { method: "POST" })).json()).toMatchObject({ status: "running" });
     const runs = (env as unknown as Env).RUNS;
-    const stub = runs.get(runs.idFromName("evaluation-1"));
+    const stub = runs.get(runs.idFromName("evaluation-2"));
     for (let i = 0; i < PLAN.length + 5; i++) await runDurableObjectAlarm(stub);
     const done = (await (await send("/api/eval")).json()) as { status: string; done: number; summary: ReturnType<typeof summarise>; rows: { calls: number; mode: string }[] };
     expect(done).toMatchObject({ status: "done", done: 40, summary: { single: { asked: 20, right: 1, calls: 2 }, team: { asked: 20, calls: 6 } } });
@@ -158,4 +159,17 @@ describe("helpers", () => {
     expect(relevantText(page, "What noise rules limited it?", 190)).toMatch(/^Intro[^]*Noise rules/);
     expect(relevantText(page, "What noise rules limited it?", 190)).not.toContain("Food");
   });
+});
+
+it("one agent searches again when the first search finds nothing", async () => {
+  let searches = 0;
+  const fetcher = (async (url: string) => {
+    const q = new URL(url).searchParams;
+    if (q.get("list") === "search") return Response.json({ query: { search: ++searches === 1 ? [] : [{ title: "Concorde" }] } });
+    return Response.json({ query: { pages: [{ title: "Concorde", extract: "Concorde was a supersonic airliner that made its last commercial flight in 2003 after many years." }] } });
+  }) as typeof fetch;
+  const ai = { run: async (_: string, input: unknown) => ({ choices: [{ message: { content: JSON.stringify(JSON.stringify(input).includes("1 to 7 plain sentences") ? { answer: "It was 2003." } : { search: "Concorde last flight" }) } }] }) };
+  const result = await answerAlone("When did Concorde last fly?", ai, fetcher);
+  expect(searches).toBe(2);
+  expect(result.text).toBe("It was 2003.");
 });

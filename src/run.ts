@@ -83,6 +83,7 @@ export class Run extends DurableObject<Env> {
     const state = this.fact("eval");
     if (state === "running" || state === "done") return;
     this.set("eval", "running");
+    this.set("version", EVAL_VERSION);
     await this.ctx.storage.setAlarm(Date.now());
   }
 
@@ -152,7 +153,8 @@ export class Run extends DurableObject<Env> {
 
   /** Runs are deleted after a week. The evaluation is kept, and its alarm asks the next question. */
   override async alarm() {
-    if (this.fact("eval")) return this.askNext();
+    // An evaluation of older questions or rules stops here.
+    if (this.fact("eval")) return this.fact("version") === EVAL_VERSION ? this.askNext() : undefined;
     this.ctx.storage.sql.exec("DELETE FROM events; DELETE FROM facts; DELETE FROM checkpoints; DELETE FROM writes;");
   }
 

@@ -24,7 +24,12 @@ export async function answerAlone(goal: string, ai: ModelRunner, fetcher?: typeo
     if (!reply.search) throw new Error("No search was given.");
     return reply.search;
   });
-  const sources = await research(search, goal, fetcher);
+  let sources = await research(search, goal, fetcher);
+  // The team searches again with new words when a search finds nothing, so one agent does too.
+  if (!sources.length) {
+    const other = await patiently(async (model) => (await askJson<{ search: string }>(ai, model, "Suggest one Wikipedia search of 2 to 5 words that would find pages which answer the question. The earlier search did not work, so choose different words.", `Question: ${goal}\nEarlier search: ${search}`, { type: "object", properties: { search: text }, required: ["search"] })).search);
+    sources = await research(other || goal, goal, fetcher);
+  }
   if (!sources.length) throw new Error("The search found no pages.");
   const answer = await patiently(async (model) => {
     const reply = await askJson<{ answer: string }>(
