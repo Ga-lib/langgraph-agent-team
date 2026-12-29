@@ -124,6 +124,35 @@ describe("when the judge skips a finding", () => {
   });
 });
 
+describe("when the judge numbers the parts by their position", () => {
+  it("still matches a second round to the right part", async () => {
+    const ai = {
+      async run(_model: string, input: unknown) {
+        const [system, user] = (input as { messages: { content: string }[] }).messages.map((m) => m.content);
+        let reply: object;
+        if (system!.includes("planner")) reply = { tasks: [1, 2, 3].map((n) => ({ title: `Part ${n}`, question: `Question ${n}?`, search: "subject" })) };
+        else if (system!.includes("Suggest one")) reply = { search: "another subject" };
+        else if (system!.includes("one of three researchers")) reply = { findings: [{ text: "It opened.", sources: [1] }] };
+        else if (system!.includes("You check research work")) {
+          // The real model calls the first part it is shown "part 1", whatever its label says.
+          const blocks = user!.split(/^(?=Part \d:)/m).filter(Boolean);
+          reply = { reviews: blocks.map((block, i) => ({ part: i + 1, checks: [...block.split("Findings:")[1]!.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ finding: Number(m[1]), supported: !m[2]!.includes("under the sea"), why: "" })), score: 4, reason: "Clear." })) };
+        } else reply = { sentences: [{ text: "It opened.", facts: [1] }] };
+        return { choices: [{ message: { content: JSON.stringify(reply) } }] };
+      },
+    };
+    const fetcher = (async (url: string | URL | Request) => {
+      const query = new URL(String(url)).searchParams;
+      return Response.json(query.get("list") === "search" ? { query: { search: [{ title: "Page" }] } } : { query: { pages: [{ title: "Page", extract: "The place opened a very long time ago, and it closed again for good many years later, after the costs rose." }] } });
+    }) as typeof fetch;
+    const events: TeamEvent[] = [];
+    for await (const event of runTeam("Why?", { ai, faults: faultsFor("misread"), fetcher, pause: 0 }, new MemorySaver(), "position")) events.push(event);
+    const rounds = events.flatMap((e) => (e.type === "reviews" ? [e.reviews] : []));
+    expect(rounds[1]).toMatchObject([{ id: 2, verdict: "accepted" }]);
+    expect(events.filter((e) => e.type === "attempt" && e.agent === "judge" && e.state === "error")).toEqual([]);
+  });
+});
+
 describe("saved runs", () => {
   it("can be opened again with the same events", async () => {
     const { id, events } = await run("lost");
