@@ -1,4 +1,6 @@
 import { answerAlone } from "../src/single.ts";
+import { MemorySaver } from "@langchain/langgraph/web";
+import { faultsFor } from "../src/faults";
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -6,7 +8,7 @@ import { within } from "../src/models";
 import { relevantText } from "../src/wikipedia";
 import { unknownNumbers } from "../src/check";
 import { isRight, PLAN, QUESTIONS, type summarise } from "../src/evaluation";
-import type { TeamEvent } from "../src/team";
+import { runTeam, type TeamEvent } from "../src/team";
 import type { SavedRun } from "../src/run";
 
 const site = (exports as unknown as { default: Fetcher }).default;
@@ -88,6 +90,37 @@ describe("when something breaks", () => {
     const { all, report } = await run("majority");
     expect(report).toEqual({ outcome: "stopped", sentences: [], sources: [], gaps: ["Question 2?", "Question 3?"] });
     expect(all("node").some((n) => n.node === "write")).toBe(false);
+  });
+});
+
+describe("when the judge skips a finding", () => {
+  it("drops that finding after three tries and still answers", async () => {
+    let judged = 0;
+    const ai = {
+      async run(_model: string, input: unknown) {
+        const [system, user] = (input as { messages: { content: string }[] }).messages.map((m) => m.content);
+        let reply: object;
+        if (system!.includes("planner")) reply = { tasks: [1, 2, 3].map((n) => ({ title: `Part ${n}`, question: `Question ${n}?`, search: "subject" })) };
+        else if (system!.includes("one of three researchers")) reply = { findings: [{ text: "It opened.", sources: [1] }, { text: "It closed.", sources: [1] }] };
+        else if (system!.includes("You check research work")) {
+          judged++;
+          // The second finding of every part is never checked.
+          reply = { reviews: [1, 2, 3].filter((n) => user!.includes(`Part ${n}:`)).map((part) => ({ part, checks: [{ finding: 1, supported: true, why: "" }], score: 4, reason: "Clear." })) };
+        } else reply = { sentences: [{ text: "It opened.", facts: [1] }] };
+        return { choices: [{ message: { content: JSON.stringify(reply) } }] };
+      },
+    };
+    const fetcher = (async (url: string | URL | Request) => {
+      const query = new URL(String(url)).searchParams;
+      return Response.json(query.get("list") === "search" ? { query: { search: [{ title: "Page" }] } } : { query: { pages: [{ title: "Page", extract: "The place opened a very long time ago, and it closed again for good many years later, after the costs rose." }] } });
+    }) as typeof fetch;
+    const events: TeamEvent[] = [];
+    for await (const event of runTeam("Why?", { ai, faults: faultsFor("none"), fetcher, pause: 0 }, new MemorySaver(), "skip")) events.push(event);
+    expect(judged).toBe(3);
+    expect(events.filter((e) => e.type === "fatal" || e.type === "crash")).toEqual([]);
+    const reviews = events.find((e) => e.type === "reviews")!.reviews;
+    expect(reviews.map((r) => r.verdict)).toEqual(["accepted", "accepted", "accepted"]);
+    expect(reviews[0]!.dropped).toEqual([{ text: "It closed.", why: "The judge did not check this finding." }]);
   });
 });
 
