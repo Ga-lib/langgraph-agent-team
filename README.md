@@ -6,7 +6,7 @@ A multi-agent pipeline in LangGraph. One agent plans, three research at the same
 
 **Live:** <https://quorum.xahangalib19.workers.dev> (no sign-up)
 
-![Timeline of a run where one worker fails three times and the team still answers with two of three parts](docs/screenshot.png)
+<img src="docs/screenshot.png" width="360" alt="Phone screen of a live run: 28.7 seconds, 9 model calls, 6 sources and a timeline of the agents">
 
 ## What happens when an agent fails
 
@@ -16,10 +16,32 @@ A multi-agent pipeline in LangGraph. One agent plans, three research at the same
 | The main model | After two failed calls, a backup model from another family takes over | Full answer |
 | One agent | Turns the failure into a normal result, so the other two agents' work is kept | Answer that names the missing part |
 | One agent's honesty | The judge rejects findings without a source. Only that part is done again, once | Corrected answer |
+| A source (misread) | The judge reads the cited text and strikes out what it does not say. Only that part is done again, once | Corrected answer |
 | The server | A new process loads the last LangGraph checkpoint and repeats nothing | Full answer |
 | Two agents | Stops, because one third of the research is not enough | No answer, and the reason |
 
 Failures are thrown at the same points where real ones happen ([`src/faults.ts`](src/faults.ts)), so the recovery code cannot tell the difference. Real failures go down the same path. In testing, a model sometimes returned broken JSON and the retry fixed it.
+
+## One agent or a team?
+
+20 questions with known answers, run on the live site on 29 December 2026. Both sides used the same main model and the same Wikipedia search.
+
+| | One agent | Agent team |
+| --- | --- | --- |
+| Right answers | **20 of 20** | 17 of 20 |
+| Time per question | **3.5 s** | 17.7 s |
+| Model calls per question | **2** | 6.8 |
+
+**The team lost.** These questions are simple facts, and one agent with one search is enough for them. The team splits a question into three parts, which adds calls and time and can drift from what was asked.
+
+- One wrong team answer named the two companies that built the Concorde instead of the two countries.
+- Two ended with no answer because of a bug in the new source check: on a second review the judge numbered the parts wrongly. The bug is fixed, but these numbers were measured **before** the fix. They are not corrected by hand.
+- An answer counts as right when it contains the key words. This is lenient: one single-agent answer passed although it did not say outright which planet is largest.
+- 20 questions is a small set, and each was asked once.
+
+The test says nothing about broad "why" questions or about recovery from failures, which is what the team is built for.
+
+The live results are at [`/api/eval`](https://quorum.xahangalib19.workers.dev/api/eval), and the questions are in [`src/evaluation.ts`](src/evaluation.ts).
 
 ## The graph
 
@@ -29,9 +51,11 @@ flowchart LR
   P -->|Send| W1[worker 1]
   P -->|Send| W2[worker 2]
   P -->|Send| W3[worker 3]
-  W1 --> J[judge]
-  W2 --> J
-  W3 --> J
+  WIKI[(Wikipedia)] -.-> W1 & W2 & W3
+  W1 --> C[number check<br>in code]
+  W2 --> C
+  W3 --> C
+  C --> J[judge reads<br>the cited text]
   J -->|weak work, once| W2
   J -->|two or more accepted| R[write]
   J -->|fewer than two| X[stop]
@@ -40,12 +64,16 @@ flowchart LR
 - **Parallel work** uses LangGraph's `Send`. The workers write to the same list, and a reducer joins their results.
 - **Workers never throw for a normal failure.** In LangGraph, one error in a parallel step fails the whole step. Returning the failure as data keeps the other two results.
 - **Checkpoints** go into the run's own SQLite database through a small custom saver ([`src/checkpoints.ts`](src/checkpoints.ts)). After a crash, the graph is built again and continues from there.
-- **The judge uses a different model family** from the workers. Simple faults, such as a missing source, are caught by code before a model is asked.
+- **The judge uses a different model family** from the workers and reads the text that each finding cites. Findings that the text does not support are struck out, and the writer never sees them.
+- **Code checks first.** A missing source, or a number that is not in the cited text, is caught before a model is asked.
+- **Every run shows** its time, its number of model calls and links to its sources.
 - **Research is real.** Each worker searches Wikipedia, picks the paragraphs that fit its question and must name a source for each finding.
 
 | File | Purpose |
 | --- | --- |
 | `src/team.ts` | The graph, the agents and the recovery steps |
+| `src/check.ts` | The number check |
+| `src/single.ts`, `src/evaluation.ts` | The single agent, the questions and the scoring |
 | `src/faults.ts` | The failures you can switch on |
 | `src/checkpoints.ts` | LangGraph checkpoints in SQLite |
 | `src/wikipedia.ts` | The research tool |
@@ -56,7 +84,7 @@ flowchart LR
 
 ```bash
 npm install
-npm test           # all seven scenarios with stand-in models, free and offline
+npm test           # every failure scenario with stand-in models, free and offline
 npm run dev        # needs a free Cloudflare account for the models
 npm run deploy
 ```
@@ -65,8 +93,12 @@ It runs on the free Cloudflare Workers plan with Gemma 4 and GPT-OSS. The site s
 
 ## Limits
 
+- The judge is a small model and can be wrong both ways. It has struck out findings that were fine, and it can let a wrong one pass.
+- The judge checks findings, not the final sentences. The writer can still word a fact badly.
+- On the last try, a finding that the judge did not check is dropped, so a part can be lost.
+- Live runs take about 20 to 60 seconds. A model call that is slower than its time limit is tried again.
+- The free plan has a daily model allowance. The site starts at most 20 live runs per day.
 - The crash is an exception inside the graph and not a killed machine. The recovery is the same: a new graph and the saved checkpoint.
-- The judge checks whether findings answer the question and name a source. It does not read the source again, so a misread source can pass.
 - Wikipedia is the only source, and only in English.
 
 ## License
