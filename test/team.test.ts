@@ -303,7 +303,7 @@ describe("the evaluation", () => {
     expect(await (await send("/api/eval")).json()).toMatchObject({ status: "idle", done: 0, total: 40 });
     expect(await (await site.fetch("https://quorum.test/api/eval", { method: "POST" })).json()).toMatchObject({ status: "running" });
     const runs = (env as unknown as Env).RUNS;
-    const stub = runs.get(runs.idFromName("evaluation-2"));
+    const stub = runs.get(runs.idFromName("evaluation-3"));
     for (let i = 0; i < PLAN.length + 5; i++) await runDurableObjectAlarm(stub);
     const done = (await (await send("/api/eval")).json()) as { status: string; done: number; summary: ReturnType<typeof summarise>; rows: { calls: number; mode: string }[] };
     expect(done).toMatchObject({ status: "done", done: 40, summary: { single: { asked: 20, right: 1, calls: 2 }, team: { asked: 20, calls: 6 } } });

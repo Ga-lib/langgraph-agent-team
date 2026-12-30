@@ -1,6 +1,6 @@
 /** Questions with known answers, asked to one agent and to the team. */
 
-export const EVAL_VERSION = "2";
+export const EVAL_VERSION = "3";
 
 export type Mode = "single" | "team";
 
