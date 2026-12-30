@@ -40,19 +40,19 @@ To see it at will, choose **The judge is unsure** before a run.
 
 ## One agent or a team?
 
-20 questions with known answers, run on the live site on 29 December 2026. Both sides used the same main model and the same Wikipedia search.
+20 questions with known answers, run on the live site on 30 December 2026. Both sides used the same main model and the same Wikipedia search.
 
 | | One agent | Agent team |
 | --- | --- | --- |
-| Right answers | **20 of 20** | 17 of 20 |
-| Time per question | **3.5 s** | 17.7 s |
-| Model calls per question | **2** | 6.8 |
+| Right answers | 20 of 20 | 20 of 20 |
+| Time per question | **5.2 s** | 20.8 s |
+| Model calls per question | **2.3** | 6.3 |
 
-**The team lost.** These questions are simple facts, and one agent with one search is enough for them. The team splits a question into three parts, which adds calls and time and can drift from what was asked.
+**A draw on accuracy, and the single agent was four times faster.** These questions are simple facts, and one agent with one search is enough for them. The team splits a question into three parts, which adds calls and time without a better score here.
 
-- One wrong team answer named the two companies that built the Concorde instead of the two countries.
-- Two ended with no answer because of a bug in the new source check: on a second review the judge numbered the parts wrongly. The bug is fixed, but these numbers were measured **before** the fix. They are not corrected by hand.
-- An answer counts as right when it contains the key words. This is lenient: one single-agent answer passed although it did not say outright which planet is largest.
+- Times are averages. A few slow answers raise them: the middle values are 3.0 s for one agent and 18.9 s for the team.
+- An answer counts as right when it contains the key words. This is lenient, and two answers that passed are weak. The single agent did not say outright which planet is largest, and the team wrote that Bangladesh declared independence from "East Pakistan" instead of Pakistan.
+- An earlier run on 29 December gave the team 17 of 20. Two of its misses came from a bug in the source check, which is now fixed. The third named the companies that built the Concorde instead of the countries.
 - 20 questions is a small set, and each was asked once.
 
 The test says nothing about broad "why" questions or about recovery from failures, which is what the team is built for.
